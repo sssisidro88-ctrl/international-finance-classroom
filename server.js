@@ -18,7 +18,8 @@ const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = path.join(ROOT, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const PORT = Number(process.env.PORT || 3000);
-const HOST = process.env.HOST || '127.0.0.1';
+// Locally stay on loopback; on Render bind all interfaces so its port scanner can reach us.
+const HOST = process.env.HOST || ((process.env.RENDER || process.env.RENDER_EXTERNAL_URL) ? '0.0.0.0' : '127.0.0.1');
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const DATABASE_URL = process.env.DATABASE_URL || '';
 const USE_DB = !!DATABASE_URL;

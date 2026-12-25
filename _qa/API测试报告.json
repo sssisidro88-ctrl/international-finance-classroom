@@ -1,0 +1,292 @@
+{
+  "passed": 57,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "凭据表含20个学生账号",
+      "ok": true,
+      "detail": "20"
+    },
+    {
+      "name": "未登录访问首页被重定向登录",
+      "ok": true,
+      "detail": "302 /login.html"
+    },
+    {
+      "name": "登录页可访问",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "未登录无法取到应用脚本",
+      "ok": true,
+      "detail": "302"
+    },
+    {
+      "name": "图标可访问",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "健康检查正常",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "未授权拿不到后台数据",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "未登录 /api/me 返回401",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "未登录无法读取服务端源码",
+      "ok": true,
+      "detail": "302"
+    },
+    {
+      "name": "错误密码被拒绝",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "第1个学生登录成功",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "会话Cookie为HttpOnly且SameSite=Strict",
+      "ok": true,
+      "detail": "本地HTTP不带Secure"
+    },
+    {
+      "name": "登录响应不含密码或哈希",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "/api/me 返回当前学生",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "登录后可通过根路径访问应用",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "登录后也取不到服务端源码",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "登录后可取得进度桥接脚本",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "后台页面可加载但数据需管理员会话",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "跨站POST被拒绝",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "学生心跳与进度同步成功",
+      "ok": true,
+      "detail": "200 online=1"
+    },
+    {
+      "name": "AI使用事件记录成功",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "后台登录页仍可访问",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "错误管理员密码被拒",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "管理员登录成功",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "管理员Cookie为HttpOnly",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "管理员登录响应不含密码哈希",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "后台显示在线人数为1",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "后台同步学生当前页面",
+      "ok": true,
+      "detail": "quiz / 随机练手感 · 10 题 03 / 10"
+    },
+    {
+      "name": "后台同步学生具体进度",
+      "ok": true,
+      "detail": "{\"answered\":12,\"accuracy\":81}"
+    },
+    {
+      "name": "后台同步AI提问次数与内容",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "后台响应无密码哈希",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "后台返回账号20个",
+      "ok": true,
+      "detail": "20"
+    },
+    {
+      "name": "跨站修改后台设置被拒",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "后台可设置同时在线上限为1",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "达到上限时新账号登录被拒",
+      "ok": true,
+      "detail": "403 ONLINE_LIMIT"
+    },
+    {
+      "name": "后台强制单个学生下线",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "被强制下线后旧会话失效",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "空出在线名额后第2个学生登录成功",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "同账号重新登录挤掉旧会话",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "旧设备会话已失效",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "新设备会话有效",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "同账号重登后在线人数仍为1",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "第2个学生AI事件记录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "第2个学生同步进度",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "后台停用账号",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "停用后立即踢下线",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "停用账号不能重新登录",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "后台反映停用与详情",
+      "ok": true,
+      "detail": "{\"enabled\":false,\"aiCount\":1,\"answered\":3,\"online\":0}"
+    },
+    {
+      "name": "后台重新启用账号",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "重新启用后可登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "上限可设为0暂停新登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "后台全部强制下线",
+      "ok": true,
+      "detail": "{\"ok\":true,\"kicked\":1}"
+    },
+    {
+      "name": "上限0时学生无法登录",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "恢复同时在线上限20",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "超出账号数的上限被拒",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "管理员退出登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "管理员退出后后台接口失效",
+      "ok": true,
+      "detail": "401"
+    }
+  ],
+  "timestamp": "2026-12-25T16:24:47.677Z"
+}

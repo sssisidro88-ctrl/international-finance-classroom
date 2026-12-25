@@ -1,0 +1,9 @@
+# NEVER commit any of these — they contain hashes and/or plaintext credentials and learner data.
+data/
+private/
+node_modules/
+.env
+.DS_Store
+Thumbs.db
+__pycache__/
+*.log

@@ -1,0 +1,148 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const BASE = process.env.TEST_BASE || 'http://127.0.0.1:3000';
+const checks = [];
+function check(name, ok, detail = '') { checks.push({ name, ok: !!ok, detail: String(detail) }); console.log((ok ? 'PASS ' : 'FAIL ') + name + (detail ? ' — ' + detail : '')); }
+function parseCsv(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n') { row.push(cur); cur = cur.replace(/\r$/, ''); rows.push(row); row = []; cur = ''; }
+    else cur += c;
+  }
+  if (cur || row.length) { row.push(cur.replace(/\r$/, '')); rows.push(row); }
+  return rows.filter(r => r.length > 1);
+}
+const creds = parseCsv(fs.readFileSync(path.join(ROOT, 'private', '账号密码.csv'), 'utf8').replace(/^\uFEFF/, ''));
+const users = creds.slice(1).map(r => ({ label: r[1], username: r[2], password: r[3] }));
+check('凭据表含20个学生账号', users.length === 20, users.length);
+const adminText = fs.readFileSync(path.join(ROOT, 'private', '管理员账号.txt'), 'utf8');
+const adminUser = adminText.match(/管理员账号：([^\r\n]+)/)[1].trim();
+const adminPass = adminText.match(/管理员密码：([^\r\n]+)/)[1].trim();
+const cookieOf = (res, name) => {
+  const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || ''];
+  const hit = list.find(c => c.startsWith(name + '='));
+  return hit ? hit.split(';')[0] : '';
+};
+async function req(pathname, { method = 'GET', body, cookie, headers = {}, redirect = 'manual' } = {}) {
+  const h = Object.assign({}, headers); if (body !== undefined) h['Content-Type'] = 'application/json'; if (cookie) h.Cookie = cookie;
+  const res = await fetch(BASE + pathname, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect, cache: 'no-store' });
+  const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch {}
+  return { res, text, json };
+}
+function rawGet(pathname, cookie) {
+  return new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port: 3000, path: pathname, method: 'GET', headers: cookie ? { Cookie: cookie } : {} }, res => {
+      const data = []; res.on('data', c => data.push(c)); res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, text: Buffer.concat(data).toString('utf8') }));
+    });
+    r.on('error', reject); r.end();
+  });
+}
+
+// ---------- unauthenticated gate ----------
+let r = await req('/');
+check('未登录访问首页被重定向登录', r.res.status === 302 && r.res.headers.get('location') === '/login.html', r.res.status + ' ' + r.res.headers.get('location'));
+r = await req('/login.html'); check('登录页可访问', r.res.status === 200 && r.text.includes('登录进入课堂'), r.res.status);
+r = await req('/app.js'); check('未登录无法取到应用脚本', r.res.status === 302 && r.res.headers.get('location') === '/login.html', r.res.status);
+r = await req('/favicon.svg'); check('图标可访问', r.res.status === 200, r.res.status);
+r = await req('/healthz'); check('健康检查正常', r.res.status === 200 && r.json?.ok === true, r.res.status);
+r = await req('/api/admin/overview'); check('未授权拿不到后台数据', r.res.status === 401, r.res.status);
+r = await req('/api/me'); check('未登录 /api/me 返回401', r.res.status === 401, r.res.status);
+r = await req('/server.js'); check('未登录无法读取服务端源码', r.res.status === 302, r.res.status);
+
+// ---------- student login ----------
+r = await req('/api/login', { method: 'POST', body: { username: users[0].username, password: 'definitely-wrong-password' } });
+check('错误密码被拒绝', r.res.status === 401 && /不正确/.test(r.json?.error || ''), r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: users[0].username, password: users[0].password } });
+let cookie1 = cookieOf(r.res, 'fin_sid'); let sc = r.res.headers.getSetCookie ? r.res.headers.getSetCookie().join(' | ') : '';
+check('第1个学生登录成功', r.res.status === 200 && !!cookie1 && r.json?.user?.label === '学生01', r.res.status);
+check('会话Cookie为HttpOnly且SameSite=Strict', /HttpOnly/i.test(sc) && /SameSite=Strict/i.test(sc) && !/Secure/i.test(sc), '本地HTTP不带Secure');
+check('登录响应不含密码或哈希', !r.text.includes(users[0].password) && !r.text.includes('passwordHash'), '');
+r = await req('/api/me', { cookie: cookie1 }); check('/api/me 返回当前学生', r.res.status === 200 && r.json?.user?.username === users[0].username, r.res.status);
+let rawRoot = await rawGet('/', cookie1); check('登录后可通过根路径访问应用', rawRoot.status === 200 && rawRoot.text.includes('课堂账号版') && rawRoot.text.includes('classroom-client.js'), rawRoot.status);
+r = await req('/server.js', { cookie: cookie1 }); check('登录后也取不到服务端源码', r.res.status === 404 && !r.text.includes('createServer'), r.res.status);
+r = await req('/classroom-client.js', { cookie: cookie1 }); check('登录后可取得进度桥接脚本', r.res.status === 200, r.res.status);
+r = await req('/admin.html'); check('后台页面可加载但数据需管理员会话', r.res.status === 200 && !r.text.includes(users[0].password), r.res.status);
+
+// malicious cross-origin POST is rejected before consuming session
+r = await req('/api/heartbeat', { method: 'POST', cookie: cookie1, headers: { Origin: 'https://evil.example' }, body: { view: 'home' } });
+check('跨站POST被拒绝', r.res.status === 403, r.res.status);
+
+// ---------- heartbeat + progress ----------
+const progress1 = { answered: 12, total: 102, attempts: 16, correct: 13, accuracy: 81, wrong: 2, favorites: 3, streak: 4, bestStreak: 7, categories: [{ name: '国际收支', total: 10, answered: 5, attempts: 7, correct: 6, accuracy: 86, progress: 50 }], types: [{ name: '选择题', total: 70, answered: 9, attempts: 12, correct: 10, accuracy: 83 }] };
+r = await req('/api/heartbeat', { method: 'POST', cookie: cookie1, body: { view: 'quiz', viewDetail: '随机练手感 · 10 题 03 / 10', progress: progress1 } });
+check('学生心跳与进度同步成功', r.res.status === 200 && r.json?.online === 1, r.res.status + ' online=' + r.json?.online);
+r = await req('/api/ai-event', { method: 'POST', cookie: cookie1, body: { query: 'BSI 和 LSI 有什么区别？' } });
+check('AI使用事件记录成功', r.res.status === 200 && r.json?.aiCount === 1, r.res.status);
+
+// ---------- admin overview ----------
+r = await req('/admin.html', { method: 'GET' }); check('后台登录页仍可访问', r.res.status === 200, r.res.status);
+r = await req('/api/admin/login', { method: 'POST', body: { username: adminUser, password: 'wrong-admin-pass' } }); check('错误管理员密码被拒', r.res.status === 401, r.res.status);
+r = await req('/api/admin/login', { method: 'POST', body: { username: adminUser, password: adminPass } });
+let adminCookie = cookieOf(r.res, 'fin_admin_sid'); let adminSc = r.res.headers.getSetCookie ? r.res.headers.getSetCookie().join(' | ') : '';
+check('管理员登录成功', r.res.status === 200 && !!adminCookie, r.res.status);
+check('管理员Cookie为HttpOnly', /HttpOnly/i.test(adminSc), '');
+check('管理员登录响应不含密码哈希', !r.text.includes('passwordHash') && !r.text.includes(adminPass), '');
+r = await req('/api/admin/overview', { cookie: adminCookie });
+let ov = r.json; let u1 = ov.accounts.find(a => a.username === users[0].username);
+check('后台显示在线人数为1', r.res.status === 200 && ov.onlineCount === 1, ov.onlineCount);
+check('后台同步学生当前页面', u1.lastView === 'quiz' && u1.viewDetail.includes('随机练手感') && u1.online === true, u1.lastView + ' / ' + u1.viewDetail);
+check('后台同步学生具体进度', u1.progress.answered === 12 && u1.progress.accuracy === 81 && u1.progress.categories[0].name === '国际收支', JSON.stringify({answered:u1.progress.answered,accuracy:u1.progress.accuracy}));
+check('后台同步AI提问次数与内容', u1.aiCount === 1 && u1.lastAiQuery.includes('BSI'), u1.aiCount);
+check('后台响应无密码哈希', !r.text.includes('passwordHash') && !r.text.includes(users[0].password), '');
+check('后台返回账号20个', ov.accounts.length === 20 && ov.totalAccounts === 20, ov.accounts.length);
+
+// ---------- control online count ----------
+r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, headers: { Origin: 'https://evil.example' }, body: { maxOnline: 1 } }); check('跨站修改后台设置被拒', r.res.status === 403, r.res.status);
+r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, body: { maxOnline: 1 } }); check('后台可设置同时在线上限为1', r.res.status === 200 && r.json?.maxOnline === 1, r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: users[1].username, password: users[1].password } });
+check('达到上限时新账号登录被拒', r.res.status === 403 && r.json?.code === 'ONLINE_LIMIT', r.res.status + ' ' + r.json?.code);
+r = await req('/api/admin/kick', { method: 'POST', cookie: adminCookie, body: { username: users[0].username } }); check('后台强制单个学生下线', r.res.status === 200 && r.json?.kicked === 1, r.res.status);
+r = await req('/api/me', { cookie: cookie1 }); check('被强制下线后旧会话失效', r.res.status === 401, r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: users[1].username, password: users[1].password } });
+let cookie2 = cookieOf(r.res, 'fin_sid'); check('空出在线名额后第2个学生登录成功', r.res.status === 200 && !!cookie2, r.res.status);
+
+// relogin same account while at maxOnline=1 replaces old session and keeps online count at 1
+r = await req('/api/login', { method: 'POST', body: { username: users[1].username, password: users[1].password } });
+let cookie2b = cookieOf(r.res, 'fin_sid'); check('同账号重新登录挤掉旧会话', r.res.status === 200 && !!cookie2b && cookie2b !== cookie2, r.res.status);
+r = await req('/api/me', { cookie: cookie2 }); check('旧设备会话已失效', r.res.status === 401, r.res.status);
+r = await req('/api/me', { cookie: cookie2b }); check('新设备会话有效', r.res.status === 200, r.res.status);
+r = await req('/api/admin/overview', { cookie: adminCookie }); check('同账号重登后在线人数仍为1', r.json?.onlineCount === 1, r.json?.onlineCount);
+
+// ---------- disable/enable ----------
+r = await req('/api/ai-event', { method: 'POST', cookie: cookie2b, body: { query: '升贴水怎么判断？' } }); check('第2个学生AI事件记录', r.res.status === 200 && r.json?.aiCount === 1, r.res.status);
+const progress2 = { answered: 3, total: 102, attempts: 4, correct: 3, accuracy: 75, wrong: 1, favorites: 1, streak: 0, bestStreak: 2, categories: [{ name: '外汇交易', total: 17, answered: 2, attempts: 3, correct: 2, accuracy: 67, progress: 12 }], types: [{ name: '判断题', total: 15, answered: 1, attempts: 1, correct: 1, accuracy: 100 }] };
+r = await req('/api/heartbeat', { method: 'POST', cookie: cookie2b, body: { view: 'ai', viewDetail: '升贴水怎么判断？', progress: progress2 } }); check('第2个学生同步进度', r.res.status === 200 && r.json?.online === 1, r.res.status);
+r = await req('/api/admin/toggle', { method: 'POST', cookie: adminCookie, body: { username: users[1].username, enabled: false } }); check('后台停用账号', r.res.status === 200 && r.json?.enabled === false, r.res.status);
+r = await req('/api/me', { cookie: cookie2b }); check('停用后立即踢下线', r.res.status === 401, r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: users[1].username, password: users[1].password } }); check('停用账号不能重新登录', r.res.status === 403 && /停用/.test(r.json?.error || ''), r.res.status);
+r = await req('/api/admin/overview', { cookie: adminCookie }); let ov2 = r.json; let u2 = ov2.accounts.find(a => a.username === users[1].username);
+check('后台反映停用与详情', u2.enabled === false && u2.aiCount === 1 && u2.lastAiQuery.includes('升贴水') && u2.progress.answered === 3 && ov2.onlineCount === 0, JSON.stringify({enabled:u2.enabled,aiCount:u2.aiCount,answered:u2.progress.answered,online:ov2.onlineCount}));
+r = await req('/api/admin/toggle', { method: 'POST', cookie: adminCookie, body: { username: users[1].username, enabled: true } }); check('后台重新启用账号', r.res.status === 200 && r.json?.enabled === true, r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: users[1].username, password: users[1].password } });
+let cookie2c = cookieOf(r.res, 'fin_sid'); check('重新启用后可登录', r.res.status === 200 && !!cookie2c, r.res.status);
+
+// ---------- zero limit and kick all ----------
+r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, body: { maxOnline: 0 } }); check('上限可设为0暂停新登录', r.res.status === 200 && r.json?.maxOnline === 0, r.res.status);
+r = await req('/api/admin/kick-all', { method: 'POST', cookie: adminCookie, body: {} }); check('后台全部强制下线', r.res.status === 200 && r.json?.kicked === 1, JSON.stringify(r.json));
+r = await req('/api/login', { method: 'POST', body: { username: users[0].username, password: users[0].password } }); check('上限0时学生无法登录', r.res.status === 403 && r.json?.code === 'ONLINE_LIMIT', r.res.status);
+r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, body: { maxOnline: 20 } }); check('恢复同时在线上限20', r.res.status === 200 && r.json?.maxOnline === 20, r.res.status);
+r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, body: { maxOnline: 999 } }); check('超出账号数的上限被拒', r.res.status === 400, r.res.status);
+
+// admin logout
+r = await req('/api/admin/logout', { method: 'POST', cookie: adminCookie, body: {} }); check('管理员退出登录', r.res.status === 200, r.res.status);
+r = await req('/api/admin/overview', { cookie: adminCookie }); check('管理员退出后后台接口失效', r.res.status === 401, r.res.status);
+
+const failed = checks.filter(c => !c.ok);
+const report = { passed: checks.length - failed.length, failed: failed.length, checks, timestamp: new Date().toISOString() };
+fs.writeFileSync(path.join(__dirname, 'API测试报告.json'), JSON.stringify(report, null, 2));
+console.log(`\nRESULT ${report.passed}/${checks.length} passed, ${failed.length} failed`);
+process.exit(failed.length ? 1 : 0);

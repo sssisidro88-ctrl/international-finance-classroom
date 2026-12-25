@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1a22">
+  <meta name="robots" content="noindex,nofollow">
+  <title>教师后台终端 · 国际金融刷题室</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body class="admin-body">
+  <!-- 未登录：教师后台登录 -->
+  <section id="admin-login" class="admin-login-screen">
+    <div class="admin-login-card">
+      <div class="term-brand"><span class="term-logo">FIN</span><span><strong>教师后台终端</strong><small>CLASSROOM CONTROL</small></span></div>
+      <span class="admin-eyebrow">RESTRICTED AREA</span>
+      <h1>教师入口</h1>
+      <p class="admin-login-sub">使用本机 <code>private/管理员账号.txt</code> 中的账号密码登录，查看课堂学习情况与控制在线人数。</p>
+      <div id="admin-login-message" class="admin-login-message" role="alert" hidden></div>
+      <form id="admin-login-form" autocomplete="off">
+        <label for="admin-username">管理员账号</label>
+        <input id="admin-username" name="username" type="text" autocomplete="username" spellcheck="false" maxlength="64" placeholder="管理员账号" required>
+        <label for="admin-password">管理员密码</label>
+        <input id="admin-password" name="password" type="password" autocomplete="current-password" maxlength="200" placeholder="管理员密码" required>
+        <button class="admin-login-btn" id="admin-login-btn" type="submit"><span>进入后台终端</span><span>→</span></button>
+      </form>
+      <div class="admin-login-foot"><a href="/login.html">← 返回学生登录</a><span>凭据仅保存在服务器，请勿分享</span></div>
+    </div>
+  </section>
+
+  <!-- 已登录：教师后台 -->
+  <div id="admin-app" class="admin-app" hidden>
+    <header class="admin-topbar">
+      <div class="admin-top-inner">
+        <div class="term-brand"><span class="term-logo">FIN</span><span><strong>后台终端</strong><small>CLASSROOM CONTROL</small></span></div>
+        <div class="admin-top-right">
+          <span class="live-pill" id="live-pill"><i></i><span>实时监控</span></span>
+          <span class="admin-clock" id="admin-clock">--:--:--</span>
+          <button type="button" class="admin-top-btn" id="admin-refresh">刷新</button>
+          <button type="button" class="admin-top-btn admin-logout-btn" id="admin-logout">退出后台</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="admin-main">
+      <section class="admin-intro">
+        <div><span class="eyebrow">TEACHER CONSOLE / LIVE</span><h1>课堂学习监控</h1><p>每 4 秒自动刷新。在线状态以学生最近一次心跳为准；停用或强制下线的账号需要重新登录。</p></div>
+        <div class="admin-updated" id="last-updated">等待数据…</div>
+      </section>
+
+      <section class="admin-stats" aria-label="课堂概况">
+        <div class="admin-stat admin-stat-primary"><span class="admin-stat-k">当前在线</span><div class="admin-stat-big"><strong id="online-count">0</strong><span>/ <span id="max-online-stat">20</span> 上限</span></div><small id="online-note">正在读取…</small></div>
+        <div class="admin-stat"><span class="admin-stat-k">启用账号</span><div class="admin-stat-big"><strong id="enabled-count">0</strong><span>/ <span id="total-count">20</span></span></div><small>停用后无法登录</small></div>
+        <div class="admin-stat"><span class="admin-stat-k">已产生学习记录</span><div class="admin-stat-big"><strong id="attempted-count">0</strong><span>人</span></div><small>至少作答过一次</small></div>
+        <div class="admin-stat"><span class="admin-stat-k">已练题平均正确率</span><div class="admin-stat-big"><strong id="avg-accuracy">—</strong></div><small>仅统计有作答的人</small></div>
+      </section>
+
+      <section class="admin-control-card">
+        <div class="admin-control-copy"><span class="eyebrow">ACCESS CONTROL</span><h2>在线人数控制</h2><p>设置允许同时在线的学生人数。达到上限后，新登录会被拒绝；已在线的人不受影响，可用下方“强制下线”或“全部强制下线”。设为 0 可暂停新登录。</p></div>
+        <form id="limit-form" class="admin-limit-form">
+          <label for="max-online-input">同时在线上限</label>
+          <div class="admin-limit-row"><input id="max-online-input" type="number" min="0" max="20" step="1" inputmode="numeric"><button type="submit" id="limit-save">应用上限</button></div>
+          <small id="limit-feedback"></small>
+        </form>
+        <button type="button" class="admin-danger-btn" id="kick-all">全部强制下线</button>
+      </section>
+
+      <section class="admin-roster-section">
+        <div class="admin-roster-head">
+          <div><span class="eyebrow">STUDENTS / 20 ACCOUNTS</span><h2>学生账号与学习情况</h2></div>
+          <div class="admin-roster-tools">
+            <div class="admin-filter" role="group" aria-label="状态筛选">
+              <button type="button" data-filter="all" class="active">全部</button>
+              <button type="button" data-filter="online">在线 <span id="filter-online-count">0</span></button>
+              <button type="button" data-filter="offline">离线</button>
+              <button type="button" data-filter="disabled">已停用</button>
+            </div>
+            <input id="admin-search" type="search" placeholder="搜索姓名 / 账号" aria-label="搜索学生">
+            <button type="button" class="admin-export-btn" id="export-csv">导出 CSV</button>
+          </div>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead><tr><th>状态</th><th>学生 / 账号</th><th>当前页面</th><th>学习进度</th><th>正确率</th><th>错题</th><th>AI 提问</th><th>最近活跃</th><th>操作</th></tr></thead>
+            <tbody id="roster-body"><tr><td colspan="9" class="admin-empty">正在加载…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="admin-legend"><span><i class="dot-online"></i> 在线：最近 75 秒内有心跳</span><span><i class="dot-offline"></i> 离线：未在线或已退出</span><span>点击“详情”查看模块进度、设备与 AI 使用情况</span></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="admin-toast" class="admin-toast" role="status" aria-live="polite"></div>
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="user-drawer" class="user-drawer" aria-label="学生详情" aria-hidden="true">
+    <button type="button" id="drawer-close" class="drawer-close" aria-label="关闭详情">×</button>
+    <div id="drawer-content" class="drawer-content"></div>
+  </aside>
+
+  <script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+/* 登录后的用户栏（仅全栈课堂版加载） */
+.classroom-userbar { display: flex; align-items: center; margin-left: 4px; min-width: 0; }
+.classroom-user-chip { display: flex; align-items: center; gap: 7px; padding: 4px 4px 4px 5px; border: 1px solid var(--line); border-radius: 99px; background: rgba(255, 253, 248, .7); }
+.classroom-avatar { width: 27px; height: 27px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 27px; background: linear-gradient(140deg, #1c6058, #553f76); color: #ffe4aa; font-size: 11px; font-weight: 800; }
+.classroom-who { font-size: 12px; font-weight: 700; color: var(--ink-soft); white-space: nowrap; }
+.classroom-uid { font-family: Consolas, "Courier New", monospace; font-size: 10px; color: #8b948a; white-space: nowrap; }
+.classroom-logout { border: 0; border-radius: 99px; padding: 4px 9px; background: #e9e1d2; color: #5a665f; font-size: 11px; font-family: inherit; cursor: pointer; white-space: nowrap; }
+.classroom-logout:hover { background: #f0d7cf; color: #8b3f35; }
+.classroom-logout:disabled { opacity: .5; cursor: default; }
+@media (max-width: 1000px) { .classroom-uid { display: none; } }
+@media (max-width: 820px) {
+  .classroom-userbar { margin-left: auto; }
+  .classroom-user-chip { gap: 5px; padding: 3px 3px 3px 4px; }
+  .classroom-who { font-size: 11px; }
+  .classroom-logout { padding: 4px 8px; }
+  .topbar .mobile-menu-btn { margin-left: 2px; }
+}
+@media (max-width: 380px) { .classroom-who { display: none; } }

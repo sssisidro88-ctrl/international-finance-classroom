@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174f4b">
+  <meta name="robots" content="noindex,nofollow">
+  <title>登录 · 国际金融刷题室（课堂版）</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="login.css">
+</head>
+<body>
+  <div class="login-glow glow-a" aria-hidden="true"></div>
+  <div class="login-glow glow-b" aria-hidden="true"></div>
+  <main class="login-shell">
+    <section class="login-hero" aria-label="课程介绍">
+      <div class="login-brand"><span class="login-mark">际</span><span><strong>国际金融</strong><small>全考点刷题室 · 课堂版</small></span></div>
+      <div class="login-hero-copy">
+        <span class="login-kicker"><i></i> FINAL SPRINT · CLASSROOM</span>
+        <h1>把考点，<br><em>刷成手感。</em></h1>
+        <p>102 道题，10 个模块。即时判分、逐题解析、错题重练，还有联网 AI 搜题陪你查漏补缺。</p>
+      </div>
+      <div class="login-hero-facts">
+        <div><strong>102</strong><span>道精选题</span></div>
+        <div><strong>10</strong><span>大知识模块</span></div>
+        <div><strong>AI</strong><span>联网问答</span></div>
+      </div>
+      <div class="login-quote">“错题不是收藏品，重练并答对，才算真的掌握。”</div>
+    </section>
+
+    <section class="login-panel">
+      <div class="login-panel-top"><span class="login-lock" aria-hidden="true">⌁</span><span>课堂登录</span></div>
+      <h2>欢迎回来</h2>
+      <p class="login-sub">请输入老师发给你的账号和密码。</p>
+
+      <div id="login-message" class="login-message" role="alert" hidden></div>
+
+      <form id="login-form" autocomplete="off" novalidate>
+        <div class="login-field">
+          <label for="username">账号</label>
+          <input id="username" name="username" type="text" inputmode="text" autocapitalize="none" autocomplete="username" spellcheck="false" maxlength="64" placeholder="例如：fin_abc234" required>
+        </div>
+        <div class="login-field">
+          <label for="password">密码</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" placeholder="请输入密码" required>
+        </div>
+        <button id="login-submit" class="login-submit" type="submit"><span>登录进入课堂</span><span aria-hidden="true">→</span></button>
+      </form>
+
+      <div class="login-divider"></div>
+      <p class="login-notice"><strong>学习情况说明</strong><br>登录后的学习进度、答题统计与 AI 使用次数会同步给任课老师，用于教学查看与答疑。请妥善保管自己的账号，不要转借他人；同一账号只允许一台设备在线。</p>
+      <div class="login-bottom"><span>忘记密码请联系任课老师</span><a href="/admin.html">教师后台 →</a></div>
+    </section>
+  </main>
+  <footer class="login-footer">国际金融 · 全考点刷题室（课堂账号版） · 受保护的课堂学习站点</footer>
+  <script src="login.js"></script>
+</body>
+</html>

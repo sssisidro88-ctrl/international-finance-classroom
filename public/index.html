@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174f4b">
+  <meta name="description" content="国际金融全考点刷题室在线版：102道题覆盖10个模块，即时判分与解析，并支持 OpenRouter API 联网 AI 搜题。">
+  <title>国际金融 · 全考点刷题室（课堂账号版）</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="classroom.css">
+</head>
+<body>
+  <div class="page-glow glow-one" aria-hidden="true"></div>
+  <div class="page-glow glow-two" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button class="brand" type="button" data-action="go" data-view="home" aria-label="返回首页">
+        <span class="brand-mark" aria-hidden="true">际</span>
+        <span class="brand-text">
+          <span class="brand-title">国际金融</span>
+          <span class="brand-sub">刷题室 · 课堂版</span>
+        </span>
+      </button>
+
+      <nav class="main-nav" aria-label="主导航">
+        <button class="nav-btn" type="button" data-action="go" data-view="home">首页</button>
+        <button class="nav-btn nav-ai" type="button" data-action="go" data-view="ai"><span class="ai-spark" aria-hidden="true">✦</span> AI 搜索</button>
+        <button class="nav-btn" type="button" data-action="go" data-view="bank">题库</button>
+        <button class="nav-btn" type="button" data-action="go" data-view="wrong">错题本<span class="nav-badge" id="nav-wrong-count">0</span></button>
+        <button class="nav-btn" type="button" data-action="go" data-view="favorite">收藏<span class="nav-badge" id="nav-fav-count">0</span></button>
+        <button class="nav-btn" type="button" data-action="go" data-view="stats">统计</button>
+      </nav>
+
+      <div id="classroom-userbar" class="classroom-userbar"></div>
+      <button class="mobile-menu-btn" type="button" id="mobile-menu-btn" aria-label="展开导航" aria-expanded="false">☰</button>
+    </div>
+  </header>
+
+  <main id="app" class="app-shell" tabindex="-1"></main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <span class="footer-mark">国际金融 · 全考点刷题室</span>
+        <span class="footer-note">102题 · 10大模块 · 即时判分与解析 · AI 联网搜题（需配置 API Key）</span>
+      </div>
+      <div class="footer-source">课堂账号版 · 学习进度会同步给任课教师用于教学查看 · AI 回答由你配置的 OpenRouter 服务生成</div>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="ai-modal-root"></div>
+
+  <noscript>
+    <div style="padding:32px;text-align:center;font-family:sans-serif">本刷题网站需要启用 JavaScript。请使用现代浏览器（Edge / Chrome / Firefox）打开本文件。</div>
+  </noscript>
+
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+  <script src="classroom-client.js"></script>
+</body>
+</html>

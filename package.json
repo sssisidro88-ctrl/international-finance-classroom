@@ -1,0 +1,17 @@
+{
+  "name": "international-finance-classroom",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Account-gated international finance quiz with a teacher monitoring terminal and AI web search",
+  "main": "server.js",
+  "scripts": {
+    "setup": "node setup.js",
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import https from 'node:https';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -40,7 +41,9 @@ async function req(pathname, { method = 'GET', body, cookie, headers = {}, redir
 }
 function rawGet(pathname, cookie) {
   return new Promise((resolve, reject) => {
-    const r = http.request({ host: '127.0.0.1', port: 3000, path: pathname, method: 'GET', headers: cookie ? { Cookie: cookie } : {} }, res => {
+    const target = new URL(BASE);
+    const client = target.protocol === 'https:' ? https : http;
+    const r = client.request({ host: target.hostname, port: target.port || undefined, path: pathname, method: 'GET', headers: cookie ? { Cookie: cookie } : {} }, res => {
       const data = []; res.on('data', c => data.push(c)); res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, text: Buffer.concat(data).toString('utf8') }));
     });
     r.on('error', reject); r.end();
@@ -64,7 +67,8 @@ check('错误密码被拒绝', r.res.status === 401 && /不正确/.test(r.json?.
 r = await req('/api/login', { method: 'POST', body: { username: users[0].username, password: users[0].password } });
 let cookie1 = cookieOf(r.res, 'fin_sid'); let sc = r.res.headers.getSetCookie ? r.res.headers.getSetCookie().join(' | ') : '';
 check('第1个学生登录成功', r.res.status === 200 && !!cookie1 && r.json?.user?.label === '学生01', r.res.status);
-check('会话Cookie为HttpOnly且SameSite=Strict', /HttpOnly/i.test(sc) && /SameSite=Strict/i.test(sc) && !/Secure/i.test(sc), '本地HTTP不带Secure');
+const expectSecure = process.env.EXPECT_SECURE === '1';
+check('会话Cookie为HttpOnly且SameSite=Strict', /HttpOnly/i.test(sc) && /SameSite=Strict/i.test(sc) && (expectSecure ? /Secure/i.test(sc) : !/Secure/i.test(sc)), expectSecure ? 'HTTPS带Secure' : '本地HTTP不带Secure');
 check('登录响应不含密码或哈希', !r.text.includes(users[0].password) && !r.text.includes('passwordHash'), '');
 r = await req('/api/me', { cookie: cookie1 }); check('/api/me 返回当前学生', r.res.status === 200 && r.json?.user?.username === users[0].username, r.res.status);
 let rawRoot = await rawGet('/', cookie1); check('登录后可通过根路径访问应用', rawRoot.status === 200 && rawRoot.text.includes('课堂账号版') && rawRoot.text.includes('classroom-client.js'), rawRoot.status);

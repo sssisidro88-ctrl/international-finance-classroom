@@ -2,6 +2,14 @@
 
 > 这是原【在线 AI 刷题室】的**带服务端账号版**：保留 102 题刷题、错题本、收藏、统计、AI 联网搜题，并新增 20 个随机学生账号、登录门禁、在线人数限制、强制下线和教师后台。
 
+## 🌐 在线地址（已部署）
+
+- **学生登录入口**：<https://intl-finance-classroom.onrender.com/>
+- **教师后台终端**：<https://intl-finance-classroom.onrender.com/admin.html>
+- **健康检查**：<https://intl-finance-classroom.onrender.com/healthz>
+
+线上运行环境：**Render Free Web Service（新加坡，Node 22）+ Neon Free PostgreSQL（新加坡）**，均免费且无需信用卡。公开代码仓库：<https://github.com/sssisidro88-ctrl/international-finance-classroom>。
+
 ## 为什么不是改 GitHub Pages？
 
 GitHub Pages 只能托管静态文件，没有服务器端会话、数据库或访问控制。把账号密码和“在线人数”判断写在前端，任何学生都能绕过或看到；因此**真实的登录与后台必须运行 Node 服务端**。原公开 GitHub Pages 在线版保持原样；本目录是独立的全栈版本，可部署到任何支持 Node.js 的主机。
@@ -20,15 +28,14 @@ GitHub Pages 只能托管静态文件，没有服务器端会话、数据库或�
 - 如果误删了凭据，可在本目录运行 `node setup.js --force` 重新生成全部账号（旧密码立即失效，学习记录清零）；
 - 账号随机形如 `fin_xxxxxx`，密码为 12 位随机字母数字（去掉易混淆字符），管理员密码 24 位。
 
-## 启动
+## 本地启动（开发/备用）
 
-当前本机已经运行：
+本机回环地址（需要本地服务运行时才可访问）：
 
-- 学生登录入口：<http://127.0.0.1:3000/>
-- 教师后台终端：<http://127.0.0.1:3000/admin.html>
-- 健康检查：<http://127.0.0.1:3000/healthz>
+- <http://127.0.0.1:3000/>
+- <http://127.0.0.1:3000/admin.html>
 
-以后要重新启动，在本目录运行：
+本地可以用文件模式启动；要连接线上同一个Neon数据库做维护，设置 `$env:DATABASE_URL=(Get-Content private\neon-database-url.txt -Raw).Trim()` 即可（连接串是机密）。
 
 ```powershell
 # 首次或重置账号时才运行：
@@ -102,9 +109,10 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 
 ## 已验证
 
-### API 自动化测试：57 项全部通过
+### API 自动化测试：57 项全部通过（本地 + 正式线上）
 
-运行 `node _qa/test_api.mjs`（需服务已在 3000 端口启动、使用初始账号状态）。
+本地/Neon：`node _qa/test_api.mjs`（需服务已在 3000 端口启动、使用初始账号状态）。  
+正式线上：设置 `TEST_BASE=https://intl-finance-classroom.onrender.com`、`EXPECT_SECURE=1` 后运行同一脚本，已通过 **57/57**，并确认HTTPS下会话Cookie带`Secure`、SameSite=Strict、HttpOnly。
 
 覆盖：
 
@@ -121,6 +129,10 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 
 完整结果：`_qa/API测试报告.json`。
 
+**Neon 持久化验证**：在真实Neon上运行完整测试产生学习记录后，停止 Node 进程并重新启动，直接从 PostgreSQL 读回：学生01 `answered=12`、正确率81%、AI提问1次、最近问题“BSI 和 LSI 有什么区别？”等记录仍在；确认数据不依赖Render/Render本地磁盘。测试后数据库已重置为干净初始状态。
+
+**Render部署记录**：首次部署时 Node 默认绑定 `127.0.0.1:10000` 导致 Render 端口扫描失败（`No open ports detected on 0.0.0.0`）；已改为在Render环境自动绑定 `0.0.0.0` 并手动重新部署，正式公网 `/healthz` 返回 `{"ok":true,"service":"international-finance-classroom","storage":"postgres"}`，部署状态 `Deploy succeeded | Live`。
+
 ### 真实浏览器验收（Chrome）
 
 1. 未登录访问 `/` 自动跳转到课堂登录页；手机宽度 502px 下登录页排版正常；
@@ -136,15 +148,26 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 
 > 说明：真实可用 AI 回答仍需在浏览器设置中填入学生/教师自己的 OpenRouter Key；这是上一阶段已完成并由本地模拟响应验证的同一套前端模块，本次未改动模型调用逻辑，只增加 `onAiSuccess` 使用事件上报。
 
-## 公网部署（重要）
+## 线上部署与运维说明
 
-当前运行的 `http://127.0.0.1:3000` 只能本机访问。**GitHub Pages 不能运行这个 Node 服务端**，所以带登录的版本需要以下任一种：
+**Render**：
 
-1. **有云服务器/VPS**：把本目录（不含 `private/`、`data/` 的模板；首次启动自动运行 `node setup.js`）放到服务器，用 Node 18+ 常驻运行（systemd/pm2），前面套 Nginx/Caddy HTTPS 反向代理；设置环境变量 `TRUST_PROXY=1`、`HOST=0.0.0.0`、`PORT=3000`，并只允许 HTTPS 公网访问。数据目录需持久化及备份。
-2. **支持 Node 常驻 + 持久磁盘的平台**：如 Render / Railway / Fly.io 等，连接代码仓库，启动命令 `npm start`，生成/保存 `data/store.json` 与 `private/`；首次部署需在服务器执行 `node setup.js` 并把凭据安全取回（不要提交到 Git）。
-3. **临时课堂演示**：Cloudflare Quick Tunnel 等隧道工具，把本机 `127.0.0.1:3000` 映射到 HTTPS。本次尝试时 Cloudflare 返回 429 配额错误，未取得可用临时公网地址，所以没有伪造“可公开发给学生”的链接。若后续隧道可用，只需 `TRUST_PROXY=1` 启动本服务并运行 `cloudflared tunnel --url http://127.0.0.1:3000`；电脑/隧道进程需一直开机，仅适合临时试用，不适合正式收取学习数据。
+- 服务名 `intl-finance-classroom`，仓库 `sssisidro88-ctrl/international-finance-classroom` 的 `main` 分支，公开Git仓库URL部署；套餐 Free（$0，0.1 CPU / 512 MB），区域 Singapore；
+- Build Command `npm install`，Start Command `npm start`，`NODE_VERSION=22`；
+- 环境变量：`TRUST_PROXY=1`、`NODE_VERSION=22`，以及机密 `DATABASE_URL`（只保存在 Render 环境变量与本机 `private/neon-database-url.txt`，不在代码仓库）；
+- 免费实例闲置约15分钟后自动休眠，下一次访问需几十秒冷启动；上课期间学生每8秒心跳会保持活跃，但平台仍可能随时重启实例。
+- 服务重启/休眠后内存会话清空，学生需要重新登录；**学习记录、账号、设置存在 Neon，不丢失**。
+- 手工部署入口：Render Dashboard → 该服务 → Manual Deploy → Deploy latest commit。本次修复绑定后已手工部署成功。
 
-**不要把 `private/`、`data/` 提交到公开仓库。** 若需我继续部署，请提供/确认一个可用的 Node 常驻主机或平台账号。
+**Neon**：
+
+- Free PostgreSQL 项目 `international-finance-classroom`，区域 AWS Asia Pacific 1（Singapore），库 `neondb`；
+- 仅一张表 `classroom_state(id=1, data jsonb, updated_at timestamptz)` 保存完整哈希化课堂状态。启动时从数据库读取；不存在时用本地hash-only store初始化。学生心跳/学习更新合并后写回数据库，重要操作立即写入；进程退出时尽量flush；
+- 本地维护脚本：`node _qa/db_tools.mjs status` 可查看持久化状态摘要；`node _qa/db_tools.mjs reset` 可将线上Neon恢复为干净初始学生状态（需本机 `private/neon-database-url.txt` 和干净的 `data/store.json`；执行后应重启Render服务，避免旧的进程内存覆盖）。
+
+**免费额度注意**：Render Free 每月750实例小时，单服务足够；Neon Free 每月100 CU小时/项目、1GB存储，20人小班使用量很小。若以后使用量或平台政策变化，以Render/Neon控制台账单为准。
+
+**安全**：`private/`（学生/管理员明文凭据、Neon连接串）与 `data/` 均在 `.gitignore` 中，**不在GitHub公开仓库**；源码压缩包也不包含它们。请不要把 `private/` 中的文件发到公开群或提交 Git。
 
 ## 重置
 
@@ -155,4 +178,4 @@ node setup.js --force
 npm start
 ```
 
-当前初始状态：20 个账号全部启用、`maxOnline=20`、无登录/学习记录、未锁定任何账号。
+当前初始状态（本地与Neon均如此）：20 个账号全部启用、`maxOnline=20`、无登录/学习记录、未锁定任何账号。

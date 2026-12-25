@@ -60,7 +60,7 @@
     {
       "name": "会话Cookie为HttpOnly且SameSite=Strict",
       "ok": true,
-      "detail": "本地HTTP不带Secure"
+      "detail": "HTTPS带Secure"
     },
     {
       "name": "登录响应不含密码或哈希",
@@ -288,5 +288,5 @@
       "detail": "401"
     }
   ],
-  "timestamp": "2026-12-25T16:24:47.677Z"
+  "timestamp": "2026-12-25T16:42:09.008Z"
 }

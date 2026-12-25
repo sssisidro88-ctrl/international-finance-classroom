@@ -408,6 +408,26 @@ async function handleAdminApi(req, res, pathname) {
     store.settings.maxOnline = max; saveNow(); logEvent('ADMIN_SET', `maxOnline=${max}`);
     return sendJson(res, 200, { ok: true, maxOnline: max, onlineCount: onlineCount() });
   }
+  if (pathname === '/api/admin/users' && req.method === 'POST') {
+    if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
+    let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
+    const username = cleanText(body.username, 32);
+    const password = typeof body.password === 'string' ? body.password : '';
+    const label = cleanText(body.label, 24) || '测试账号';
+    if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) return sendJson(res, 400, { error: '账号需为3–32位字母、数字、点、下划线或短横线' });
+    if (password.length < 6 || password.length > 200) return sendJson(res, 400, { error: '密码长度需为6–200位' });
+    let user = store.users.find(u => u.username === username);
+    if (user) {
+      user.passwordHash = hashPassword(password); user.enabled = true; user.label = label;
+    } else {
+      const id = Math.max(0, ...store.users.map(u => Number(u.id) || 0)) + 1;
+      user = { id, label, username, passwordHash: hashPassword(password), enabled: true, createdAt: iso(nowMs()), lastLoginAt: null, lastLoginIp: null, loginCount: 0, lastSeenAt: null, lastIp: null, lastUserAgent: null, lastView: null, viewDetail: null, aiCount: 0, lastAiAt: null, lastAiQuery: null, progress: null };
+      store.users.push(user);
+    }
+    removeUserSessions(username); await saveNow();
+    logEvent('ADMIN_USER_UPSERT', username + ' role=learner');
+    return sendJson(res, 200, { ok: true, user: { id: user.id, username: user.username, label: user.label, role: 'learner' }, totalAccounts: store.users.length });
+  }
   if (pathname === '/api/admin/toggle' && req.method === 'POST') {
     if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
     let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }

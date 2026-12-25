@@ -58,6 +58,8 @@
   /* ---------------- render ---------------- */
   function renderAll() {
     const ov = state.overview; if (!ov) return;
+    const rosterEyebrow = document.querySelector('.admin-roster-head > div:first-child .eyebrow');
+    if (rosterEyebrow) rosterEyebrow.textContent = 'STUDENTS / ' + ov.totalAccounts + ' ACCOUNTS';
     $('online-count').textContent = ov.onlineCount; $('max-online-stat').textContent = ov.maxOnline;
     $('enabled-count').textContent = ov.enabledAccounts; $('total-count').textContent = ov.totalAccounts;
     $('attempted-count').textContent = ov.attemptedAccounts; $('avg-accuracy').textContent = ov.attemptedAccounts ? ov.avgAccuracy + '%' : '—';

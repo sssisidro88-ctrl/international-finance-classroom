@@ -177,6 +177,30 @@ button:disabled { cursor: wait; opacity: .62; }
 .drawer-actions button.danger { color: #ffb4ac; border-color: #624044; background: #281a20; }
 .drawer-actions button.danger:hover { border-color: #b66d67; }
 
+/* password dialogs */
+.admin-dialog { width: min(470px, calc(100vw - 28px)); max-width: none; max-height: calc(100vh - 28px); padding: 0; margin: auto; border: 1px solid #2b5966; border-radius: 16px; background: #0c1e2a; color: var(--a-ink); box-shadow: 0 28px 90px rgba(0, 0, 0, .58), inset 0 1px rgba(255, 255, 255, .04); }
+.admin-dialog::backdrop { background: rgba(2, 9, 14, .74); backdrop-filter: blur(4px); }
+.admin-dialog-card { margin: 0; padding: 24px 25px 22px; background: linear-gradient(155deg, #112b37, #0a1a25); }
+.admin-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 9px; }
+.admin-dialog-head h2 { margin: 5px 0 0; color: #f0f8f3; font-size: 22px; line-height: 1.4; font-weight: 800; letter-spacing: .02em; }
+.admin-dialog-x { flex: 0 0 auto; width: 30px; height: 30px; border: 1px solid #2d5260; border-radius: 50%; background: #0b202c; color: #8fbab0; font-size: 21px; line-height: 1; }
+.admin-dialog-x:hover { color: #f0f8f1; border-color: #5ca99d; }
+.admin-dialog-sub { margin: 0 0 4px; color: #90aaa3; font-size: 12px; line-height: 1.9; }
+.admin-dialog-sub strong { color: #d3ece1; font-weight: 600; }
+.admin-dialog-sub code { color: #a8d5c7; font: 11px/1.4 var(--a-mono); background: #0b222c; border-radius: 4px; padding: 2px 5px; }
+.admin-dialog-card > label { display: block; margin: 14px 0 5px; color: #a9cfc4; font-size: 11px; letter-spacing: .02em; }
+.admin-dialog-card input[type="password"] { display: block; width: 100%; padding: 10px 12px; border: 1px solid #2c5261; border-radius: 8px; background: #07151f; color: #e4f5ed; font: 14px/1.5 var(--a-sans); }
+.admin-dialog-card input[type="password"]::placeholder { color: #4f7274; }
+.admin-dialog-card input[type="password"]:focus { outline: none; border-color: #4cae9e; box-shadow: 0 0 0 3px rgba(97, 217, 189, .12); }
+.admin-dialog-error { margin: 12px 0 0; padding: 8px 11px; border: 1px solid #693c3b; border-radius: 8px; background: #2b1b20; color: #ffb1ab; font-size: 12px; line-height: 1.65; }
+.dialog-hint { margin: 14px 0 0; color: #6d918c; font-size: 10.5px; line-height: 1.8; }
+.admin-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; padding-top: 15px; border-top: 1px dashed #243f4c; }
+.admin-dialog-actions button { border-radius: 8px; padding: 8px 15px; font-size: 12px; font-weight: 700; }
+.admin-dialog-cancel { border: 1px solid #2d4e5e; background: #0c202d; color: #a7c8bf; }
+.admin-dialog-cancel:hover { border-color: #559b93; color: #e5f8ef; }
+.admin-dialog-submit { border: 1px solid #3c9589; background: linear-gradient(120deg, #17544d, #1a6b61); color: #f0fff7; }
+.admin-dialog-submit:hover:not(:disabled) { filter: brightness(1.14); }
+
 @media (max-width: 1080px) {
   .admin-top-inner, .admin-main { padding-left: 19px; padding-right: 19px; }
   .admin-stats { grid-template-columns: repeat(2, 1fr); }
@@ -210,4 +234,5 @@ button:disabled { cursor: wait; opacity: .62; }
   .live-pill { padding: 3px 7px; font-size: 9px; }
   .admin-filter button { padding: 4px 7px; font-size: 10px; }
   .drawer-summary { grid-template-columns: 1fr 1fr; }
+  .admin-dialog-card { padding: 21px 18px 18px; }
 }

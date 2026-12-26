@@ -1,5 +1,5 @@
 {
-  "passed": 57,
+  "passed": 87,
   "failed": 0,
   "checks": [
     {
@@ -60,7 +60,7 @@
     {
       "name": "会话Cookie为HttpOnly且SameSite=Strict",
       "ok": true,
-      "detail": "HTTPS带Secure"
+      "detail": "本地HTTP不带Secure"
     },
     {
       "name": "登录响应不含密码或哈希",
@@ -158,9 +158,9 @@
       "detail": ""
     },
     {
-      "name": "后台返回账号20个",
+      "name": "后台返回账号21个（20个学生＋测试账号）",
       "ok": true,
-      "detail": "20"
+      "detail": "21"
     },
     {
       "name": "跨站修改后台设置被拒",
@@ -278,6 +278,156 @@
       "detail": "400"
     },
     {
+      "name": "改密前目标学生可正常登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "未授权不能重设学生密码",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "跨站重设学生密码被拒",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "学生过短新密码被拒",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "重设不存在的学生被拒",
+      "ok": true,
+      "detail": "404"
+    },
+    {
+      "name": "学生新密码不能与原密码相同",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "教师后台重设学生密码成功并踢掉旧会话",
+      "ok": true,
+      "detail": "{\"status\":200,\"kicked\":1}"
+    },
+    {
+      "name": "重设学生密码响应不返回明文或哈希",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "学生改密后旧登录立即失效",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "学生旧密码无法再登录",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "学生可使用新密码登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "后台记录学生密码修改时间且不泄漏密码",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "教师可把学生密码改回原密码",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "再次改密后上一会话失效",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "学生改回后的原密码可以登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "未授权不能修改后台密码",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "跨站修改后台密码被拒",
+      "ok": true,
+      "detail": "403"
+    },
+    {
+      "name": "后台密码少于8位被拒",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "当前管理员密码错误被拒",
+      "ok": true,
+      "detail": "400"
+    },
+    {
+      "name": "改密失败后管理员会话仍有效",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "教师修改自己的后台密码成功",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "修改后台密码响应不返回明文或哈希",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "修改后台密码后当前管理员Cookie被清除",
+      "ok": true,
+      "detail": "fin_admin_sid=;  HttpOnly;  SameSite=Strict"
+    },
+    {
+      "name": "改密后旧管理员会话立即失效",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "后台旧密码无法再登录",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "教师可用新后台密码重新登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "新后台密码登录后可读取后台",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "测试结束后管理员密码改回原密码",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "临时管理员密码已失效",
+      "ok": true,
+      "detail": "401"
+    },
+    {
+      "name": "原管理员密码恢复可登录",
+      "ok": true,
+      "detail": "200"
+    },
+    {
       "name": "管理员退出登录",
       "ok": true,
       "detail": "200"
@@ -288,5 +438,5 @@
       "detail": "401"
     }
   ],
-  "timestamp": "2026-12-25T16:42:09.008Z"
+  "timestamp": "2026-12-26T07:38:15.581Z"
 }

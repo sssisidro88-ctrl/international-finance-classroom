@@ -102,7 +102,7 @@ check('后台同步学生当前页面', u1.lastView === 'quiz' && u1.viewDetail.
 check('后台同步学生具体进度', u1.progress.answered === 12 && u1.progress.accuracy === 81 && u1.progress.categories[0].name === '国际收支', JSON.stringify({answered:u1.progress.answered,accuracy:u1.progress.accuracy}));
 check('后台同步AI提问次数与内容', u1.aiCount === 1 && u1.lastAiQuery.includes('BSI'), u1.aiCount);
 check('后台响应无密码哈希', !r.text.includes('passwordHash') && !r.text.includes(users[0].password), '');
-check('后台返回账号20个', ov.accounts.length === 20 && ov.totalAccounts === 20, ov.accounts.length);
+check('后台返回账号21个（20个学生＋测试账号）', ov.accounts.length === 21 && ov.totalAccounts === 21, ov.accounts.length);
 
 // ---------- control online count ----------
 r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, headers: { Origin: 'https://evil.example' }, body: { maxOnline: 1 } }); check('跨站修改后台设置被拒', r.res.status === 403, r.res.status);
@@ -140,6 +140,67 @@ r = await req('/api/admin/kick-all', { method: 'POST', cookie: adminCookie, body
 r = await req('/api/login', { method: 'POST', body: { username: users[0].username, password: users[0].password } }); check('上限0时学生无法登录', r.res.status === 403 && r.json?.code === 'ONLINE_LIMIT', r.res.status);
 r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, body: { maxOnline: 20 } }); check('恢复同时在线上限20', r.res.status === 200 && r.json?.maxOnline === 20, r.res.status);
 r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, body: { maxOnline: 999 } }); check('超出账号数的上限被拒', r.res.status === 400, r.res.status);
+
+// ---------- teacher resets a learner password ----------
+const resetUser = users[19]; const resetTempPass = 'ResetPass#2026';
+r = await req('/api/login', { method: 'POST', body: { username: resetUser.username, password: resetUser.password } });
+let resetOldCookie = cookieOf(r.res, 'fin_sid'); check('改密前目标学生可正常登录', r.res.status === 200 && !!resetOldCookie, r.res.status);
+r = await req('/api/admin/users/password', { method: 'POST', body: { username: resetUser.username, newPassword: resetTempPass } });
+check('未授权不能重设学生密码', r.res.status === 401, r.res.status);
+r = await req('/api/admin/users/password', { method: 'POST', cookie: adminCookie, headers: { Origin: 'https://evil.example' }, body: { username: resetUser.username, newPassword: resetTempPass } });
+check('跨站重设学生密码被拒', r.res.status === 403, r.res.status);
+r = await req('/api/admin/users/password', { method: 'POST', cookie: adminCookie, body: { username: resetUser.username, newPassword: '12345' } });
+check('学生过短新密码被拒', r.res.status === 400, r.res.status);
+r = await req('/api/admin/users/password', { method: 'POST', cookie: adminCookie, body: { username: 'no-such-student', newPassword: resetTempPass } });
+check('重设不存在的学生被拒', r.res.status === 404, r.res.status);
+r = await req('/api/admin/users/password', { method: 'POST', cookie: adminCookie, body: { username: resetUser.username, newPassword: resetUser.password } });
+check('学生新密码不能与原密码相同', r.res.status === 400, r.res.status);
+r = await req('/api/admin/users/password', { method: 'POST', cookie: adminCookie, body: { username: resetUser.username, newPassword: resetTempPass } });
+check('教师后台重设学生密码成功并踢掉旧会话', r.res.status === 200 && r.json?.kicked === 1 && !!r.json?.passwordChangedAt, JSON.stringify({ status: r.res.status, kicked: r.json?.kicked }));
+check('重设学生密码响应不返回明文或哈希', !r.text.includes(resetTempPass) && !r.text.includes('passwordHash') && !r.text.includes(resetUser.password), '');
+r = await req('/api/me', { cookie: resetOldCookie }); check('学生改密后旧登录立即失效', r.res.status === 401, r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: resetUser.username, password: resetUser.password } });
+check('学生旧密码无法再登录', r.res.status === 401, r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: resetUser.username, password: resetTempPass } });
+let resetNewCookie = cookieOf(r.res, 'fin_sid'); check('学生可使用新密码登录', r.res.status === 200 && !!resetNewCookie, r.res.status);
+r = await req('/api/admin/overview', { cookie: adminCookie }); let resetOverview = r.json?.accounts?.find(a => a.username === resetUser.username);
+check('后台记录学生密码修改时间且不泄漏密码', r.res.status === 200 && !!resetOverview?.passwordChangedAt && !r.text.includes(resetTempPass) && !r.text.includes('passwordHash'), '');
+r = await req('/api/admin/users/password', { method: 'POST', cookie: adminCookie, body: { username: resetUser.username, newPassword: resetUser.password } });
+check('教师可把学生密码改回原密码', r.res.status === 200 && r.json?.kicked === 1, r.res.status);
+r = await req('/api/me', { cookie: resetNewCookie }); check('再次改密后上一会话失效', r.res.status === 401, r.res.status);
+r = await req('/api/login', { method: 'POST', body: { username: resetUser.username, password: resetUser.password } });
+let resetFinalCookie = cookieOf(r.res, 'fin_sid'); check('学生改回后的原密码可以登录', r.res.status === 200 && !!resetFinalCookie, r.res.status);
+await req('/api/logout', { method: 'POST', cookie: resetFinalCookie, body: {} });
+
+// ---------- teacher changes own admin password ----------
+const adminTempPass = 'AdminTemp#2026x';
+r = await req('/api/admin/password', { method: 'POST', body: { currentPassword: adminPass, newPassword: adminTempPass } });
+check('未授权不能修改后台密码', r.res.status === 401, r.res.status);
+r = await req('/api/admin/password', { method: 'POST', cookie: adminCookie, headers: { Origin: 'https://evil.example' }, body: { currentPassword: adminPass, newPassword: adminTempPass } });
+check('跨站修改后台密码被拒', r.res.status === 403, r.res.status);
+r = await req('/api/admin/password', { method: 'POST', cookie: adminCookie, body: { currentPassword: adminPass, newPassword: '1234567' } });
+check('后台密码少于8位被拒', r.res.status === 400, r.res.status);
+r = await req('/api/admin/password', { method: 'POST', cookie: adminCookie, body: { currentPassword: 'wrong-current-password', newPassword: adminTempPass } });
+check('当前管理员密码错误被拒', r.res.status === 400 && /当前管理员密码不正确/.test(r.json?.error || ''), r.res.status);
+r = await req('/api/admin/overview', { cookie: adminCookie }); check('改密失败后管理员会话仍有效', r.res.status === 200, r.res.status);
+r = await req('/api/admin/password', { method: 'POST', cookie: adminCookie, body: { currentPassword: adminPass, newPassword: adminTempPass } });
+check('教师修改自己的后台密码成功', r.res.status === 200 && r.json?.reloginRequired === true, r.res.status);
+check('修改后台密码响应不返回明文或哈希', !r.text.includes(adminTempPass) && !r.text.includes(adminPass) && !r.text.includes('passwordHash'), '');
+const clearedAdminCookie = (r.res.headers.getSetCookie ? r.res.headers.getSetCookie() : [r.res.headers.get('set-cookie') || '']).find(c => c.startsWith('fin_admin_sid=')) || '';
+check('修改后台密码后当前管理员Cookie被清除', /fin_admin_sid=;/.test(clearedAdminCookie) && /Max-Age=0/.test(clearedAdminCookie), clearedAdminCookie.split(';').slice(0,3).join('; '));
+r = await req('/api/admin/overview', { cookie: adminCookie }); check('改密后旧管理员会话立即失效', r.res.status === 401, r.res.status);
+r = await req('/api/admin/login', { method: 'POST', body: { username: adminUser, password: adminPass } });
+check('后台旧密码无法再登录', r.res.status === 401, r.res.status);
+r = await req('/api/admin/login', { method: 'POST', body: { username: adminUser, password: adminTempPass } });
+let adminCookie2 = cookieOf(r.res, 'fin_admin_sid'); check('教师可用新后台密码重新登录', r.res.status === 200 && !!adminCookie2 && adminCookie2 !== adminCookie, r.res.status);
+r = await req('/api/admin/overview', { cookie: adminCookie2 }); check('新后台密码登录后可读取后台', r.res.status === 200, r.res.status);
+r = await req('/api/admin/password', { method: 'POST', cookie: adminCookie2, body: { currentPassword: adminTempPass, newPassword: adminPass } });
+check('测试结束后管理员密码改回原密码', r.res.status === 200 && r.json?.reloginRequired === true, r.res.status);
+r = await req('/api/admin/login', { method: 'POST', body: { username: adminUser, password: adminTempPass } });
+check('临时管理员密码已失效', r.res.status === 401, r.res.status);
+r = await req('/api/admin/login', { method: 'POST', body: { username: adminUser, password: adminPass } });
+let adminCookie3 = cookieOf(r.res, 'fin_admin_sid'); check('原管理员密码恢复可登录', r.res.status === 200 && !!adminCookie3, r.res.status);
+adminCookie = adminCookie3;
 
 // admin logout
 r = await req('/api/admin/logout', { method: 'POST', cookie: adminCookie, body: {} }); check('管理员退出登录', r.res.status === 200, r.res.status);

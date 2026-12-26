@@ -1,7 +1,7 @@
 'use strict';
 /*
  * 国际金融 · 课堂版 —— Node.js server (file storage locally, Neon PostgreSQL on Render)
- * - 20 learner accounts, one active session per learner
+ * - 20 learner accounts plus optional teacher-created accounts, one active session per learner
  * - teacher-configured maxOnline limit, kick / disable controls
  * - learning progress + AI usage telemetry for the teacher dashboard
  * - static GitHub Pages version stays unchanged; this server is the secure gate.
@@ -31,6 +31,8 @@ const USER_MAX_MS = 12 * 60 * 60 * 1000;
 const ADMIN_IDLE_MS = 30 * 60 * 1000;
 const ADMIN_MAX_MS = 12 * 60 * 60 * 1000;
 const ONLINE_WINDOW_MS = 75 * 1000;
+const MIN_LEARNER_PASSWORD_LENGTH = 6;
+const MIN_ADMIN_PASSWORD_LENGTH = 8;
 const SERVER_STARTED = Date.now();
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -275,6 +277,7 @@ function publicAccount(u, now, onlineSet) {
   return {
     id: u.id, label: u.label, username: u.username, enabled: !!u.enabled, online: onlineSet.has(u.username),
     lastLoginAt: u.lastLoginAt || null, lastLoginIp: u.lastLoginIp || null, loginCount: u.loginCount || 0,
+    passwordChangedAt: u.passwordChangedAt || null,
     lastSeenAt: u.lastSeenAt || null, lastIp: u.lastIp || null, lastUserAgent: u.lastUserAgent || null,
     lastView: u.lastView || null, viewDetail: u.viewDetail || null,
     aiCount: u.aiCount || 0, lastAiAt: u.lastAiAt || null, lastAiQuery: u.lastAiQuery || null,
@@ -396,7 +399,7 @@ async function handleAdminApi(req, res, pathname) {
       ok: true, serverTime: iso(now), uptimeSec: Math.round((now - SERVER_STARTED) / 1000),
       maxOnline: store.settings.maxOnline, onlineCount: onlineMap.size, totalAccounts: store.users.length,
       enabledAccounts: store.users.filter(u => u.enabled).length, attemptedAccounts: attempted.length, avgAccuracy,
-      admin: { username: store.admin.username, lastLoginAt: store.admin.lastLoginAt || null },
+      admin: { username: store.admin.username, lastLoginAt: store.admin.lastLoginAt || null, passwordChangedAt: store.admin.passwordChangedAt || null },
       accounts
     });
   }
@@ -415,18 +418,59 @@ async function handleAdminApi(req, res, pathname) {
     const password = typeof body.password === 'string' ? body.password : '';
     const label = cleanText(body.label, 24) || '测试账号';
     if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) return sendJson(res, 400, { error: '账号需为3–32位字母、数字、点、下划线或短横线' });
-    if (password.length < 6 || password.length > 200) return sendJson(res, 400, { error: '密码长度需为6–200位' });
+    if (password.length < MIN_LEARNER_PASSWORD_LENGTH || password.length > 200) return sendJson(res, 400, { error: '密码长度需为6–200位' });
     let user = store.users.find(u => u.username === username);
     if (user) {
-      user.passwordHash = hashPassword(password); user.enabled = true; user.label = label;
+      user.passwordHash = hashPassword(password); user.enabled = true; user.label = label; user.passwordChangedAt = iso(nowMs());
     } else {
       const id = Math.max(0, ...store.users.map(u => Number(u.id) || 0)) + 1;
-      user = { id, label, username, passwordHash: hashPassword(password), enabled: true, createdAt: iso(nowMs()), lastLoginAt: null, lastLoginIp: null, loginCount: 0, lastSeenAt: null, lastIp: null, lastUserAgent: null, lastView: null, viewDetail: null, aiCount: 0, lastAiAt: null, lastAiQuery: null, progress: null };
+      user = { id, label, username, passwordHash: hashPassword(password), enabled: true, createdAt: iso(nowMs()), passwordChangedAt: iso(nowMs()), lastLoginAt: null, lastLoginIp: null, loginCount: 0, lastSeenAt: null, lastIp: null, lastUserAgent: null, lastView: null, viewDetail: null, aiCount: 0, lastAiAt: null, lastAiQuery: null, progress: null };
       store.users.push(user);
     }
     removeUserSessions(username); await saveNow();
     logEvent('ADMIN_USER_UPSERT', username + ' role=learner');
     return sendJson(res, 200, { ok: true, user: { id: user.id, username: user.username, label: user.label, role: 'learner' }, totalAccounts: store.users.length });
+  }
+  if (pathname === '/api/admin/users/password' && req.method === 'POST') {
+    if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
+    let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
+    const user = store.users.find(u => u.username === cleanText(body.username, 64));
+    if (!user) return sendJson(res, 404, { error: '学生账号不存在' });
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (newPassword.length < MIN_LEARNER_PASSWORD_LENGTH || newPassword.length > 200) return sendJson(res, 400, { error: `新密码长度需为${MIN_LEARNER_PASSWORD_LENGTH}–200位` });
+    if (verifyPassword(newPassword, user.passwordHash)) return sendJson(res, 400, { error: '新密码不能与原密码相同' });
+    user.passwordHash = hashPassword(newPassword); user.passwordChangedAt = iso(nowMs());
+    const kicked = removeUserSessions(user.username);
+    // A password reset should also release failed-login lockouts for this learner.
+    for (const k of throttle.keys()) if (k.startsWith('user|') && k.endsWith('|' + user.username.toLowerCase())) throttle.delete(k);
+    await saveNow();
+    logEvent('ADMIN_PASSWORD_RESET', `${user.username} kicked=${kicked}`);
+    return sendJson(res, 200, { ok: true, username: user.username, label: user.label, kicked, passwordChangedAt: user.passwordChangedAt });
+  }
+  if (pathname === '/api/admin/password' && req.method === 'POST') {
+    if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
+    let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (!currentPassword || currentPassword.length > 200) return sendJson(res, 400, { error: '请输入当前管理员密码' });
+    if (newPassword.length < MIN_ADMIN_PASSWORD_LENGTH || newPassword.length > 200) return sendJson(res, 400, { error: `新密码长度需为${MIN_ADMIN_PASSWORD_LENGTH}–200位` });
+    if (newPassword === currentPassword) return sendJson(res, 400, { error: '新密码不能与当前密码相同' });
+    const key = throttleKey(req, 'admin-password', store.admin.username); const wait = throttleWait(key);
+    if (wait) return sendJson(res, 429, { error: `尝试次数过多，请 ${wait} 秒后再试` }, { 'Retry-After': String(wait) });
+    if (!verifyPassword(currentPassword, store.admin.passwordHash)) {
+      throttleFail(key, 8, 10 * 60 * 1000);
+      return sendJson(res, 400, { error: '当前管理员密码不正确' });
+    }
+    throttleClear(key);
+    const now = iso(nowMs());
+    store.admin.passwordHash = hashPassword(newPassword); store.admin.passwordChangedAt = now;
+    // A teacher password change revokes every admin session, including this one.
+    adminSessions.clear();
+    for (const k of throttle.keys()) if (k.startsWith('admin|')) throttle.delete(k);
+    await saveNow();
+    setCookie(req, res, ADMIN_COOKIE, '', 0);
+    logEvent('ADMIN_PASSWORD_CHANGED', 'teacher sessions_revoked=all');
+    return sendJson(res, 200, { ok: true, reloginRequired: true, passwordChangedAt: now });
   }
   if (pathname === '/api/admin/toggle' && req.method === 'POST') {
     if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });

@@ -2,7 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const VIEW_LABEL = { home: '首页', bank: '题库', wrong: '错题本', favorite: '收藏', stats: '学习统计', ai: 'AI 搜索', quiz: '答题中' };
-  const state = { overview: null, filter: 'all', search: '', selected: null, loading: false, pollTimer: null, lastOk: 0, toastTimer: null };
+  const state = { overview: null, filter: 'all', search: '', selected: null, studentPwTarget: null, loading: false, pollTimer: null, lastOk: 0, toastTimer: null };
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function fmtTime(v) { if (!v) return '—'; const d = new Date(v); return isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
@@ -17,6 +17,27 @@
     el.textContent = msg; el.className = 'admin-toast show' + (bad ? ' bad' : '');
     clearTimeout(state.toastTimer); state.toastTimer = setTimeout(() => { el.className = 'admin-toast'; }, 2600);
   }
+  function dialogError(id, msg) { const el = $(id); if (!el) return; el.hidden = !msg; el.textContent = msg || ''; }
+  function resetPasswordDialog(dialog) {
+    if (!dialog) return; const form = dialog.querySelector('form'); if (form) form.reset();
+    const err = dialog.querySelector('.admin-dialog-error'); if (err) { err.hidden = true; err.textContent = ''; }
+    if (dialog.id === 'student-password-dialog') state.studentPwTarget = null;
+  }
+  function closePasswordDialogs() {
+    for (const id of ['admin-password-dialog', 'student-password-dialog']) { const d = $(id); if (d && d.open) d.close(); }
+  }
+  function openStudentPasswordDialog(a) {
+    state.studentPwTarget = a.username;
+    $('student-password-name').textContent = a.label; $('student-password-username').textContent = a.username;
+    dialogError('student-password-error', ''); $('student-password-form').reset();
+    const d = $('student-password-dialog'); if (!d.open) d.showModal();
+    setTimeout(() => { try { $('student-new-password').focus(); } catch (e) { /* ignore */ } }, 40);
+  }
+  function openAdminPasswordDialog() {
+    dialogError('admin-password-error', ''); $('admin-password-form').reset();
+    const d = $('admin-password-dialog'); if (!d.open) d.showModal();
+    setTimeout(() => { try { $('admin-current-password').focus(); } catch (e) { /* ignore */ } }, 40);
+  }
   function setLive(ok) {
     const pill = $('live-pill'); if (!pill) return;
     pill.classList.toggle('stale', !ok);
@@ -27,7 +48,7 @@
     stopPolling(); state.pollTimer = setInterval(() => { if (!document.hidden) refresh(true); }, 4000);
   }
   function showLogin(msg) {
-    stopPolling(); closeDrawer();
+    stopPolling(); closeDrawer(); closePasswordDialogs();
     $('admin-app').hidden = true; $('admin-login').hidden = false;
     const box = $('admin-login-message');
     if (msg) { box.hidden = false; box.textContent = msg; } else box.hidden = true;
@@ -105,7 +126,7 @@
       <td class="cell-num">${wrong}</td>
       <td class="cell-num">${a.aiCount || 0}</td>
       <td class="cell-muted" title="${esc(fmtFull(a.lastSeenAt))}">${a.online ? '刚刚' : relTime(a.lastSeenAt)}</td>
-      <td><div class="cell-actions"><button type="button" class="row-btn" data-action="detail" data-username="${esc(a.username)}">详情</button>${a.online ? `<button type="button" class="row-btn warn" data-action="kick" data-username="${esc(a.username)}">下线</button>` : ''}<button type="button" class="row-btn ${a.enabled ? 'warn' : 'good'}" data-action="toggle" data-username="${esc(a.username)}" data-enabled="${toggleNext}">${a.enabled ? '停用' : '启用'}</button></div></td>
+      <td><div class="cell-actions"><button type="button" class="row-btn" data-action="detail" data-username="${esc(a.username)}">详情</button><button type="button" class="row-btn" data-action="password" data-username="${esc(a.username)}" title="修改登录密码">改密</button>${a.online ? `<button type="button" class="row-btn warn" data-action="kick" data-username="${esc(a.username)}">下线</button>` : ''}<button type="button" class="row-btn ${a.enabled ? 'warn' : 'good'}" data-action="toggle" data-username="${esc(a.username)}" data-enabled="${toggleNext}">${a.enabled ? '停用' : '启用'}</button></div></td>
     </tr>`;
   }
   function renderRoster() {
@@ -152,6 +173,7 @@
         <dt>当前页面</dt><dd>${esc(viewText)}</dd>
         <dt>最近心跳</dt><dd>${esc(fmtFull(a.lastSeenAt))}（${esc(relTime(a.lastSeenAt))}）</dd>
         <dt>上次登录</dt><dd>${esc(fmtFull(a.lastLoginAt))} · 共 ${a.loginCount || 0} 次</dd>
+        ${a.passwordChangedAt ? `<dt>密码最近修改</dt><dd>${esc(fmtFull(a.passwordChangedAt))}</dd>` : ''}
         <dt>最近 IP</dt><dd><code>${esc(a.lastIp || '—')}</code></dd>
         <dt>设备 / 浏览器</dt><dd>${esc(a.lastUserAgent || '—')}</dd>
       </dl></div>
@@ -161,6 +183,7 @@
         <div class="drawer-empty" style="margin-top:8px">仅记录提问时间、次数与内容；不会读取或保存学生的 OpenRouter API Key。</div>
       </div>
       <div class="drawer-actions">
+        <button type="button" data-action="password" data-username="${esc(a.username)}">修改登录密码</button>
         ${a.online ? `<button type="button" class="danger" data-action="kick" data-username="${esc(a.username)}">强制下线</button>` : ''}
         <button type="button" class="${a.enabled ? 'danger' : ''}" data-action="toggle" data-username="${esc(a.username)}" data-enabled="${a.enabled ? 'false' : 'true'}">${a.enabled ? '停用账号' : '重新启用账号'}</button>
       </div>`;
@@ -170,6 +193,7 @@
   async function doAction(btn) {
     const action = btn.dataset.action, username = btn.dataset.username; const a = accountByUsername(username); if (!a) return;
     if (action === 'detail') return openDrawer(username);
+    if (action === 'password') return openStudentPasswordDialog(a);
     if (action === 'kick') {
       if (!window.confirm(`确定强制 ${a.label}（${a.username}）下线吗？对方会回到登录页。`)) return;
       btn.disabled = true;
@@ -186,6 +210,13 @@
   document.addEventListener('click', ev => {
     const btn = ev.target.closest('[data-action]'); if (btn) { ev.preventDefault(); doAction(btn); }
   });
+  document.addEventListener('click', ev => {
+    const btn = ev.target.closest('[data-dialog-close]'); if (!btn) return;
+    const dialog = btn.closest('dialog'); if (dialog) dialog.close();
+  });
+  for (const id of ['admin-password-dialog', 'student-password-dialog']) {
+    const dialog = $(id); if (dialog) dialog.addEventListener('close', () => resetPasswordDialog(dialog));
+  }
   $('drawer-close').addEventListener('click', closeDrawer);
   $('drawer-backdrop').addEventListener('click', closeDrawer);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && state.selected) closeDrawer(); });
@@ -206,6 +237,39 @@
   $('admin-logout').addEventListener('click', async () => {
     try { await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch (e) { /* ignore */ }
     window.location.replace('/admin.html');
+  });
+  $('admin-change-password').addEventListener('click', openAdminPasswordDialog);
+  $('admin-password-form').addEventListener('submit', async ev => {
+    ev.preventDefault(); dialogError('admin-password-error', '');
+    const currentPassword = $('admin-current-password').value, newPassword = $('admin-new-password').value, confirmPassword = $('admin-confirm-password').value;
+    if (newPassword.length < 8) { dialogError('admin-password-error', '新后台密码至少需要 8 位。'); return; }
+    if (newPassword !== confirmPassword) { dialogError('admin-password-error', '两次输入的新后台密码不一致。'); return; }
+    if (newPassword === currentPassword) { dialogError('admin-password-error', '新密码不能与当前管理员密码相同。'); return; }
+    const btn = $('admin-password-submit'); btn.disabled = true; btn.textContent = '正在保存…';
+    try {
+      const adminName = (state.overview && state.overview.admin && state.overview.admin.username) || $('admin-username').value.trim();
+      await api('/api/admin/password', 'POST', { currentPassword, newPassword });
+      closePasswordDialogs(); state.overview = null; state.selected = null;
+      showLogin('教师后台密码已修改，请使用新密码重新登录。');
+      if (adminName) $('admin-username').value = adminName; $('admin-password').value = '';
+      setTimeout(() => { try { $('admin-password').focus(); } catch (e) { /* ignore */ } }, 100);
+    } catch (e) { if (!e.handled) dialogError('admin-password-error', e.message); }
+    finally { btn.disabled = false; btn.textContent = '保存新密码'; }
+  });
+  $('student-password-form').addEventListener('submit', async ev => {
+    ev.preventDefault(); dialogError('student-password-error', '');
+    const a = accountByUsername(state.studentPwTarget); if (!a) { dialogError('student-password-error', '找不到这个学生账号，请刷新后重试。'); return; }
+    const newPassword = $('student-new-password').value, confirmPassword = $('student-confirm-password').value;
+    if (newPassword.length < 6) { dialogError('student-password-error', '新学生密码至少需要 6 位。'); return; }
+    if (newPassword !== confirmPassword) { dialogError('student-password-error', '两次输入的新密码不一致。'); return; }
+    const btn = $('student-password-submit'); btn.disabled = true; btn.textContent = '正在保存…';
+    try {
+      const r = await api('/api/admin/users/password', 'POST', { username: a.username, newPassword });
+      $('student-password-dialog').close();
+      toast(`已修改 ${a.label}（${a.username}）的登录密码${r.kicked ? '，原登录已下线' : ''}`);
+      await refresh(true);
+    } catch (e) { if (!e.handled) dialogError('student-password-error', e.message); }
+    finally { btn.disabled = false; btn.textContent = '确认修改'; }
   });
   $('admin-refresh').addEventListener('click', () => refresh(false));
   $('limit-form').addEventListener('submit', async ev => {

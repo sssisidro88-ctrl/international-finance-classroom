@@ -37,6 +37,7 @@
         <div class="admin-top-right">
           <span class="live-pill" id="live-pill"><i></i><span>实时监控</span></span>
           <span class="admin-clock" id="admin-clock">--:--:--</span>
+          <button type="button" class="admin-top-btn" id="admin-change-password">改后台密码</button>
           <button type="button" class="admin-top-btn" id="admin-refresh">刷新</button>
           <button type="button" class="admin-top-btn admin-logout-btn" id="admin-logout">退出后台</button>
         </div>
@@ -92,6 +93,51 @@
   </div>
 
   <div id="admin-toast" class="admin-toast" role="status" aria-live="polite"></div>
+
+  <!-- 修改教师后台自己的密码 -->
+  <dialog id="admin-password-dialog" class="admin-dialog" aria-labelledby="admin-password-title">
+    <form id="admin-password-form" class="admin-dialog-card" autocomplete="off">
+      <div class="admin-dialog-head">
+        <div><span class="eyebrow">TEACHER SECURITY</span><h2 id="admin-password-title">修改教师后台密码</h2></div>
+        <button type="button" class="admin-dialog-x" data-dialog-close aria-label="关闭">×</button>
+      </div>
+      <p class="admin-dialog-sub">只修改教师后台登录密码，不影响学生账号。保存成功后，<strong>所有后台登录都会退出</strong>，需要用新密码重新登录。</p>
+      <div id="admin-password-error" class="admin-dialog-error" role="alert" hidden></div>
+      <label for="admin-current-password">当前管理员密码</label>
+      <input id="admin-current-password" type="password" autocomplete="current-password" maxlength="200" placeholder="输入现在使用的后台密码" required>
+      <label for="admin-new-password">新后台密码</label>
+      <input id="admin-new-password" type="password" autocomplete="new-password" minlength="8" maxlength="200" placeholder="至少 8 位" required>
+      <label for="admin-confirm-password">再次输入新后台密码</label>
+      <input id="admin-confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="200" placeholder="再输入一次" required>
+      <p class="dialog-hint">教师后台可以管理全部学生账号和在线状态，请使用不易被猜到的密码，不要与学生共用。</p>
+      <div class="admin-dialog-actions">
+        <button type="button" class="admin-dialog-cancel" data-dialog-close>取消</button>
+        <button type="submit" class="admin-dialog-submit" id="admin-password-submit">保存新密码</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 管理员重设某个学生账号的密码 -->
+  <dialog id="student-password-dialog" class="admin-dialog" aria-labelledby="student-password-title">
+    <form id="student-password-form" class="admin-dialog-card" autocomplete="off">
+      <div class="admin-dialog-head">
+        <div><span class="eyebrow">RESET LEARNER PASSWORD</span><h2 id="student-password-title">重设学生登录密码</h2></div>
+        <button type="button" class="admin-dialog-x" data-dialog-close aria-label="关闭">×</button>
+      </div>
+      <p class="admin-dialog-sub">账号：<strong id="student-password-name">—</strong> <code id="student-password-username">—</code><br>保存后该学生的现有登录会立即失效，需要用新密码重新登录；<strong>学习进度不会被清除</strong>。</p>
+      <div id="student-password-error" class="admin-dialog-error" role="alert" hidden></div>
+      <label for="student-new-password">新学生密码</label>
+      <input id="student-new-password" type="password" autocomplete="new-password" minlength="6" maxlength="200" placeholder="至少 6 位" required>
+      <label for="student-confirm-password">再次输入新密码</label>
+      <input id="student-confirm-password" type="password" autocomplete="new-password" minlength="6" maxlength="200" placeholder="再输入一次" required>
+      <p class="dialog-hint">新密码不会显示在后台列表或导出文件中，请修改后安全地告知对应学生。</p>
+      <div class="admin-dialog-actions">
+        <button type="button" class="admin-dialog-cancel" data-dialog-close>取消</button>
+        <button type="submit" class="admin-dialog-submit" id="student-password-submit">确认修改</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
   <aside id="user-drawer" class="user-drawer" aria-label="学生详情" aria-hidden="true">
     <button type="button" id="drawer-close" class="drawer-close" aria-label="关闭详情">×</button>

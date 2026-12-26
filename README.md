@@ -99,6 +99,7 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 - “联网搜索”使用 DeepSeek 官方服务端工具 `deepseek_web_search`，不是 OpenRouter 的 `web` 插件。默认 `deepseek-flash` 支持；`deepseek-v4-pro` 不支持官方联网搜索，界面会禁用联网开关。
 - 请求显式使用 `thinking: {type: "disabled"}` 的快速模式；返回的 `message.annotations` 中的 `url_citation` 会转换为页面上的“参考来源”。
 - “测试连接”请求 `GET https://api.deepseek.com/models`，只验证 Key 并列出可用模型，不产生模型 token 费用。
+- 2026-12-26 已部署到 Render（提交 `b6cf936`），正式页面已切换；CORS实测、界面验收和未使用真实Key的说明见 `_qa/DeepSeek直连验收记录.md`。
 - 官方参考：<https://api-docs.deepseek.com/>、<https://api-docs.deepseek.com/guides/web_tools/>、<https://api-docs.deepseek.com/quick_start/pricing/>。
 
 ## 文件结构

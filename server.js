@@ -33,12 +33,14 @@ const ADMIN_MAX_MS = 12 * 60 * 60 * 1000;
 const ONLINE_WINDOW_MS = 75 * 1000;
 const MIN_LEARNER_PASSWORD_LENGTH = 6;
 const MIN_ADMIN_PASSWORD_LENGTH = 8;
+const SECURITY_EVENT_LIMIT = 300;
+const SECURITY_ACTIVITY_LIMIT = 2000;
 const SERVER_STARTED = Date.now();
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.ico': 'image/x-icon', '.md': 'text/markdown; charset=utf-8'
 };
-const PUBLIC_WITHOUT_LOGIN = new Set(['/login.html', '/login.css', '/login.js', '/admin.html', '/admin.css', '/admin.js', '/favicon.svg']);
+const PUBLIC_WITHOUT_LOGIN = new Set(['/login.html', '/login.css', '/login.js', '/admin.html', '/admin.css', '/admin.js', '/security.html', '/security.css', '/security.js', '/favicon.svg']);
 const baseHeaders = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' };
 
 let store = null;
@@ -49,6 +51,11 @@ const userSessions = new Map();   // sid -> { username, createdAt, lastSeenAt, i
 const adminSessions = new Map();  // sid -> { createdAt, lastSeenAt }
 const throttle = new Map();       // key -> { count, resetAt, max }
 const DUMMY_HASH = hashPassword('not-a-real-account-password');
+// Runtime-only traffic telemetry for the admin security console. Never stores request bodies.
+const traffic = {
+  startedAt: SERVER_STARTED, totalRequests: 0, apiRequests: 0, pageRequests: 0, errorResponses: 0, blockedResponses: 0,
+  minuteBuckets: new Map(), ipActivity: new Map()
+};
 
 function nowMs() { return Date.now(); }
 function iso(ms) { return new Date(ms).toISOString(); }
@@ -107,6 +114,15 @@ process.once('SIGTERM', () => { void shutdown('SIGTERM'); });
 function validateStore() {
   if (!store || !Array.isArray(store.users) || !store.settings) { console.error('Classroom store has an unexpected structure.'); process.exit(1); }
 }
+function ensureSecurityState() {
+  let changed = false;
+  if (!store.security || typeof store.security !== 'object' || Array.isArray(store.security)) {
+    store.security = { version: 1, initializedAt: iso(nowMs()), events: [] }; changed = true;
+  }
+  if (!Array.isArray(store.security.events)) { store.security.events = []; changed = true; }
+  if (store.security.events.length > SECURITY_EVENT_LIMIT) { store.security.events = store.security.events.slice(-SECURITY_EVENT_LIMIT); changed = true; }
+  return changed;
+}
 // The original roster used random fin_xxxxxx usernames. Normalise the 20 labelled learners
 // to the teacher-requested Fin001..Fin020 format without touching passwords or progress.
 function normalizeLearnerUsernames() {
@@ -152,11 +168,12 @@ async function initStorage() {
     catch (e) { console.error('Could not read data/store.json: ' + e.message); process.exit(1); }
   }
   validateStore();
+  const securityInitialized = ensureSecurityState();
   const renamed = normalizeLearnerUsernames();
   if (renamed) {
-    await saveNow();
     logEvent('USERNAME_NORMALIZE', `learner_accounts=${renamed} format=FinNNN`);
   }
+  if (renamed || securityInitialized) await saveNow();
 }
 
 /* ---------------- helpers ---------------- */
@@ -187,6 +204,71 @@ function getClientIp(req) {
   return cleanText(req.socket.remoteAddress || '', 64);
 }
 function getUserAgent(req) { return cleanText(req.headers['user-agent'] || '', 260); }
+/* ---------------- network security telemetry (metadata only) ---------------- */
+function securityIpEntry(ip, at) {
+  const key = cleanText(ip, 64); if (!key) return null;
+  let entry = traffic.ipActivity.get(key);
+  if (!entry) {
+    entry = { ip: key, firstSeenAt: at, lastSeenAt: at, requests: 0, apiRequests: 0, pageRequests: 0, errorResponses: 0, blockedResponses: 0, incidents: 0, lastIncidentAt: null, lastPath: '', lastMethod: '', lastStatus: 0, accounts: new Map(), userAgents: new Map() };
+    traffic.ipActivity.set(key, entry);
+    if (traffic.ipActivity.size > SECURITY_ACTIVITY_LIMIT) { const oldest = traffic.ipActivity.keys().next().value; traffic.ipActivity.delete(oldest); }
+  }
+  return entry;
+}
+function securityTrackAccount(ip, actor, username, at) {
+  const entry = securityIpEntry(ip, at); if (!entry || !username) return;
+  const key = actor + ':' + username;
+  if (!entry.accounts.has(key)) entry.accounts.set(key, { actor, username });
+}
+function securityRememberUserIp(user, ip, userAgent, at) {
+  const key = cleanText(ip, 64); if (!user || !key) return;
+  if (!Array.isArray(user.recentIps)) user.recentIps = [];
+  const ua = cleanText(userAgent, 260); const seen = iso(at);
+  const hit = user.recentIps.find(x => x && x.ip === key);
+  if (hit) { hit.lastSeenAt = seen; if (ua) hit.userAgent = ua; }
+  else {
+    user.recentIps.push({ ip: key, firstSeenAt: seen, lastSeenAt: seen, userAgent: ua });
+    if (user.recentIps.length > 5) user.recentIps.splice(0, user.recentIps.length - 5);
+  }
+}
+function addSecurityEvent(req, type, severity, options) {
+  if (!store || !store.security || !Array.isArray(store.security.events)) return;
+  const o = options || {}; const at = nowMs(); const ip = req ? getClientIp(req) : '';
+  const level = ['info', 'notice', 'warning', 'critical'].includes(severity) ? severity : 'info';
+  const rec = {
+    time: iso(at), type: cleanText(type, 40), severity: level,
+    actor: cleanText(o.actor || 'system', 16), username: cleanText(o.username || '', 64),
+    ip: cleanText(o.ip == null ? ip : o.ip, 64), userAgent: cleanText(o.userAgent == null ? (req ? getUserAgent(req) : '') : o.userAgent, 260),
+    detail: cleanText(o.detail || '', 240)
+  };
+  if (rec.ip && (level === 'warning' || level === 'critical')) { const e = securityIpEntry(rec.ip, at); if (e) { e.incidents = (e.incidents || 0) + 1; e.lastIncidentAt = at; } }
+  store.security.events.push(rec);
+  if (store.security.events.length > SECURITY_EVENT_LIMIT) store.security.events.splice(0, store.security.events.length - SECURITY_EVENT_LIMIT);
+  scheduleSave();
+}
+function observeRequest(req, res, at) {
+  let pathname; try { pathname = new URL(req.url, 'http://localhost').pathname; } catch (e) { return; }
+  if (pathname === '/healthz' || pathname.includes('.')) return; // only page routes and API traffic, not static assets
+  if (pathname !== '/' && !pathname.startsWith('/api/') && pathname !== '/login' && pathname !== '/admin' && pathname !== '/security') return;
+  const ip = getClientIp(req); const entry = securityIpEntry(ip, at); if (!entry) return;
+  const isApi = pathname.startsWith('/api/'); const minute = Math.floor(at / 60000);
+  traffic.totalRequests++; if (isApi) traffic.apiRequests++; else traffic.pageRequests++;
+  let bucket = traffic.minuteBuckets.get(minute);
+  if (!bucket) {
+    bucket = { minute, total: 0, api: 0, errors: 0, blocked: 0 }; traffic.minuteBuckets.set(minute, bucket);
+    for (const key of traffic.minuteBuckets.keys()) if (minute - key > 60) traffic.minuteBuckets.delete(key);
+  }
+  bucket.total++; if (isApi) bucket.api++;
+  entry.requests++; if (isApi) entry.apiRequests++; else entry.pageRequests++;
+  entry.lastSeenAt = at; entry.lastPath = cleanText(pathname, 120); entry.lastMethod = cleanText(req.method || '', 10);
+  const ua = getUserAgent(req);
+  if (ua) { entry.userAgents.set(ua, (entry.userAgents.get(ua) || 0) + 1); if (entry.userAgents.size > 5) entry.userAgents.delete(entry.userAgents.keys().next().value); }
+  res.on('finish', () => {
+    const status = res.statusCode || 0; entry.lastStatus = status;
+    if (status >= 400) { entry.errorResponses++; traffic.errorResponses++; bucket.errors++; }
+    if (status === 403 || status === 429) { entry.blockedResponses++; traffic.blockedResponses++; bucket.blocked++; }
+  });
+}
 function isHttps(req) { return !!req.socket.encrypted || (TRUST_PROXY && req.headers['x-forwarded-proto'] === 'https'); }
 function setCookie(req, res, name, value, maxAgeSeconds) {
   const bits = [`${name}=${value}`, 'HttpOnly', 'SameSite=Strict', 'Path=/', `Max-Age=${Math.max(0, maxAgeSeconds)}`];
@@ -251,6 +333,7 @@ function getUserFromReq(req) {
   if (now - session.lastSeenAt > USER_IDLE_MS || now - session.createdAt > USER_MAX_MS) { userSessions.delete(sid); return null; }
   const user = store.users.find(u => u.username === session.username);
   if (!user || !user.enabled) { userSessions.delete(sid); return null; }
+  securityTrackAccount(getClientIp(req), 'learner', user.username, now);
   return { sid, session, user };
 }
 function getAdminFromReq(req) {
@@ -261,6 +344,7 @@ function getAdminFromReq(req) {
   const now = nowMs();
   if (now - s.lastSeenAt > ADMIN_IDLE_MS || now - s.createdAt > ADMIN_MAX_MS) { adminSessions.delete(sid); return null; }
   s.lastSeenAt = now;
+  securityTrackAccount(getClientIp(req), 'admin', store.admin.username, now);
   return { sid, session: s };
 }
 function throttleKey(req, scope, username) { return `${scope}|${getClientIp(req)}|${String(username || '').toLowerCase()}`; }
@@ -309,32 +393,121 @@ function publicAccount(u, now, onlineSet) {
   };
 }
 
+function securityOverview(now = nowMs()) {
+  pruneSessions(now);
+  const onlineMap = new Map();
+  for (const s of userSessions.values()) if (now - s.lastSeenAt <= ONLINE_WINDOW_MS) onlineMap.set(s.username, s);
+  const onlineSet = new Set(onlineMap.keys());
+  const onlineSessions = [...onlineMap.values()].map(s => {
+    const u = store.users.find(x => x.username === s.username) || {};
+    return {
+      username: s.username, label: u.label || s.username, ip: s.ip || u.lastLoginIp || '', userAgent: s.userAgent || u.lastUserAgent || '',
+      sessionStartedAt: iso(s.createdAt), lastSeenAt: iso(s.lastSeenAt), lastLoginAt: u.lastLoginAt || null, lastView: u.lastView || null
+    };
+  }).sort((a, b) => (a.lastSeenAt < b.lastSeenAt ? 1 : -1));
+  const accounts = store.users.map(u => ({
+    id: u.id, label: u.label, username: u.username, enabled: !!u.enabled, online: onlineSet.has(u.username),
+    lastLoginAt: u.lastLoginAt || null, lastLoginIp: u.lastLoginIp || null, lastLoginUserAgent: u.lastLoginUserAgent || null, loginCount: u.loginCount || 0,
+    lastSeenAt: u.lastSeenAt || null, lastIp: u.lastIp || null, lastUserAgent: u.lastUserAgent || null,
+    recentIps: (Array.isArray(u.recentIps) ? u.recentIps.slice(-5).reverse() : []).map(x => ({ ip: x.ip || '', firstSeenAt: x.firstSeenAt || null, lastSeenAt: x.lastSeenAt || null, userAgent: x.userAgent || '' }))
+  }));
+
+  const events = store.security.events.slice().reverse().map(e => ({
+    time: e.time, type: e.type, severity: e.severity, actor: e.actor, username: e.username || '', ip: e.ip || '', userAgent: e.userAgent || '', detail: e.detail || ''
+  }));
+  const recentWall = now - 15 * 60 * 1000;
+  const recent = events.filter(e => { const t = Date.parse(e.time); return t >= recentWall && t <= now + 1000; });
+  const recentFailedLogins = recent.filter(e => e.type === 'login_failed' || e.type === 'admin_login_failed').length;
+  const recentDenied = recent.filter(e => e.type === 'login_denied').length;
+  const recentRateLimits = recent.filter(e => e.type === 'rate_limited').length;
+  const recentCsrf = recent.filter(e => e.type === 'csrf_blocked').length;
+  const recentIpChanges = recent.filter(e => e.type === 'ip_changed').length;
+  const recentWarnings = recent.filter(e => e.severity === 'warning' || e.severity === 'critical').length;
+
+  const bucketNow = Math.floor(now / 60000);
+  const buckets = [];
+  for (let i = 29; i >= 0; i--) {
+    const minute = bucketNow - i; const b = traffic.minuteBuckets.get(minute) || {};
+    buckets.push({ minute, label: iso(minute * 60000), total: b.total || 0, api: b.api || 0, errors: b.errors || 0, blocked: b.blocked || 0 });
+  }
+  const windowTotal = buckets.reduce((n, b) => n + b.total, 0);
+  const windowErrors = buckets.reduce((n, b) => n + b.errors, 0);
+  const windowBlocked = buckets.reduce((n, b) => n + b.blocked, 0);
+  const last15 = buckets.slice(-15);
+  const recentRequests = last15.reduce((n, b) => n + b.total, 0);
+  const recentErrors = last15.reduce((n, b) => n + b.errors, 0);
+
+  const ipActivity = [...traffic.ipActivity.values()];
+  const topIPs = ipActivity.slice().sort((a, b) => (b.incidents - a.incidents) || (b.requests - a.requests) || (b.lastSeenAt - a.lastSeenAt)).slice(0, 15).map(e => ({
+    ip: e.ip, requests: e.requests, apiRequests: e.apiRequests, pageRequests: e.pageRequests, errorResponses: e.errorResponses, blockedResponses: e.blockedResponses,
+    incidents: e.incidents || 0, lastIncidentAt: e.lastIncidentAt ? iso(e.lastIncidentAt) : null, firstSeenAt: iso(e.firstSeenAt), lastSeenAt: iso(e.lastSeenAt),
+    lastPath: e.lastPath, lastMethod: e.lastMethod, lastStatus: e.lastStatus,
+    accounts: [...e.accounts.values()], userAgents: [...e.userAgents.keys()].slice(0, 3)
+  }));
+
+  const alerts = [];
+  const failByIp = new Map();
+  for (const e of recent) if (['login_failed', 'admin_login_failed', 'rate_limited'].includes(e.type) && e.ip) failByIp.set(e.ip, (failByIp.get(e.ip) || 0) + 1);
+  for (const [ip, count] of [...failByIp.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+    if (count >= 3) alerts.push({ level: 'warning', code: 'repeated_auth_failures', title: '同一出口 IP 多次认证失败', detail: `近 15 分钟 ${count} 次登录失败或被限流，请核实是否为本人操作。`, ip });
+  }
+  if (recentCsrf > 0) alerts.push({ level: 'warning', code: 'csrf_blocked', title: '发现跨站写请求并被拦截', detail: `近 15 分钟共 ${recentCsrf} 次来源不符的写请求被拒绝。`, ip: '' });
+  if (recentRateLimits > 0 && !alerts.some(a => a.code === 'repeated_auth_failures')) alerts.push({ level: 'warning', code: 'rate_limited', title: '触发登录限流', detail: `近 15 分钟有 ${recentRateLimits} 次尝试被限流。`, ip: '' });
+  const sharedIPs = ipActivity.filter(e => new Set([...e.accounts.values()].filter(a => a.actor === 'learner').map(a => a.username)).size >= 2);
+  for (const e of sharedIPs.sort((a, b) => b.lastSeenAt - a.lastSeenAt).slice(0, 5)) {
+    const names = [...new Set([...e.accounts.values()].filter(a => a.actor === 'learner').map(a => a.username))];
+    alerts.push({ level: 'notice', code: 'shared_ip', title: '同一出口 IP 出现多个学生账号', detail: `${names.join('、')} 共用出口 IP；可能是同一手机/校园网络或运营商共享地址，请结合登录时间判断。`, ip: e.ip });
+  }
+  if (recentIpChanges > 0) alerts.push({ level: 'info', code: 'ip_changed', title: '检测到学习账号出口 IP 变化', detail: `近 15 分钟记录到 ${recentIpChanges} 次 IP 变化；移动网络切换基站或 Wi-Fi/流量切换时较常见。`, ip: '' });
+  alerts.sort((a, b) => ({ critical: 0, warning: 1, notice: 2, info: 3 }[a.level] - { critical: 0, warning: 1, notice: 2, info: 3 }[b.level]));
+
+  return {
+    ok: true, generatedAt: iso(now), monitoringSince: iso(traffic.startedAt), uptimeSec: Math.round((now - SERVER_STARTED) / 1000),
+    privacy: '仅记录访问与账号安全所需的网络元数据；不记录密码、AI Key、请求正文或答题内容。',
+    summary: {
+      onlineLearners: onlineMap.size, onlineIps: new Set(onlineSessions.map(s => s.ip).filter(Boolean)).size,
+      totalRequests: traffic.totalRequests, apiRequests: traffic.apiRequests, errorResponses: traffic.errorResponses, blockedResponses: traffic.blockedResponses,
+      recentRequests, recentErrors, windowRequests: windowTotal, windowErrors, windowBlocked,
+      recentFailedLogins, recentDenied, recentRateLimits, recentCsrf, recentIpChanges, recentWarnings,
+      trackedIps: traffic.ipActivity.size, eventCount: events.length, warningCount: alerts.filter(a => a.level === 'warning' || a.level === 'critical').length
+    },
+    traffic: { windowMinutes: 30, buckets }, alerts, topIPs, onlineSessions, accounts,
+    admin: { username: store.admin.username, lastLoginAt: store.admin.lastLoginAt || null, lastLoginIp: store.admin.lastLoginIp || null, lastLoginUserAgent: store.admin.lastLoginUserAgent || null, passwordChangedAt: store.admin.passwordChangedAt || null, activeSessions: adminSessions.size },
+    recentEvents: events
+  };
+}
+
 /* ---------------- page and API handlers ---------------- */
 async function handleLogin(req, res) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: '请使用 POST 登录' });
-  if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
+  if (!sameOrigin(req)) { addSecurityEvent(req, 'csrf_blocked', 'warning', { actor: 'anonymous', detail: '学生登录接口拦截跨站写请求' }); return sendJson(res, 403, { error: '请求来源不被允许' }); }
   let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
   const username = cleanText(body.username, 64); const password = typeof body.password === 'string' ? body.password : '';
   if (!username || !password || password.length > 200) return sendJson(res, 400, { error: '请输入账号和密码' });
   const key = throttleKey(req, 'user', username); const wait = throttleWait(key);
-  if (wait) return sendJson(res, 429, { error: `尝试次数过多，请 ${wait} 秒后再试` }, { 'Retry-After': String(wait) });
+  if (wait) { addSecurityEvent(req, 'rate_limited', 'warning', { actor: 'anonymous', username, detail: `学生登录尝试过多，需等待 ${wait} 秒` }); return sendJson(res, 429, { error: `尝试次数过多，请 ${wait} 秒后再试` }, { 'Retry-After': String(wait) }); }
   const user = store.users.find(u => u.username === username);
   const ok = verifyPassword(password, user ? user.passwordHash : DUMMY_HASH);
-  if (!user || !ok) { throttleFail(key, 12, 10 * 60 * 1000); return sendJson(res, 401, { error: '账号或密码不正确' }); }
-  if (!user.enabled) return sendJson(res, 403, { error: '该账号已停用，请联系老师。' });
+  if (!user || !ok) { addSecurityEvent(req, 'login_failed', 'warning', { actor: 'anonymous', username, detail: '学生登录：账号或密码错误' }); throttleFail(key, 12, 10 * 60 * 1000); return sendJson(res, 401, { error: '账号或密码不正确' }); }
+  if (!user.enabled) { addSecurityEvent(req, 'login_denied', 'warning', { actor: 'learner', username: user.username, detail: '已停用账号尝试登录' }); return sendJson(res, 403, { error: '该账号已停用，请联系老师。' }); }
   throttleClear(key);
   const now = nowMs(); pruneSessions(now);
   // One active session per learner: a new login replaces any older session for that learner.
-  removeUserSessions(user.username);
+  const replaced = removeUserSessions(user.username);
   const max = Math.max(0, Math.min(store.users.length, Number(store.settings.maxOnline) || 0));
   const currentOnline = onlineCount(now);
   if (currentOnline >= max) {
     logEvent('LOGIN_LIMIT', `${user.username} online=${currentOnline}/${max}`);
+    addSecurityEvent(req, 'login_denied', 'warning', { actor: 'learner', username: user.username, detail: `达到同时在线上限 ${currentOnline}/${max}` });
     return sendJson(res, 403, { error: `当前在线人数已达上限（${max} 人），请稍后再登录。`, code: 'ONLINE_LIMIT', online: currentOnline, maxOnline: max });
   }
   const sid = crypto.randomBytes(32).toString('hex');
-  userSessions.set(sid, { username: user.username, createdAt: now, lastSeenAt: now, ip: getClientIp(req) });
-  user.loginCount = (user.loginCount || 0) + 1; user.lastLoginAt = iso(now); user.lastLoginIp = getClientIp(req); user.lastSeenAt = iso(now);
+  const ip = getClientIp(req), ua = getUserAgent(req);
+  userSessions.set(sid, { username: user.username, createdAt: now, lastSeenAt: now, ip, userAgent: ua });
+  user.loginCount = (user.loginCount || 0) + 1; user.lastLoginAt = iso(now); user.lastLoginIp = ip; user.lastLoginUserAgent = ua; user.lastSeenAt = iso(now);
+  securityRememberUserIp(user, ip, ua, now);
+  securityTrackAccount(ip, 'learner', user.username, now);
+  addSecurityEvent(req, 'login_success', 'info', { actor: 'learner', username: user.username, detail: replaced ? `登录成功；替换旧会话 ${replaced} 个` : '登录成功' });
   saveNow(); setCookie(req, res, USER_COOKIE, sid, USER_MAX_MS / 1000);
   logEvent('LOGIN', user.username);
   return sendJson(res, 200, { ok: true, user: { username: user.username, label: user.label } });
@@ -358,19 +531,22 @@ async function handleUserApi(req, res, pathname) {
     return sendJson(res, 200, { ok: true });
   }
   if (pathname === '/api/heartbeat' && req.method === 'POST') {
-    if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
+    if (!sameOrigin(req)) { addSecurityEvent(req, 'csrf_blocked', 'warning', { actor: 'anonymous', detail: '学生心跳接口拦截跨站写请求' }); return sendJson(res, 403, { error: '请求来源不被允许' }); }
     const auth = getUserFromReq(req);
     if (!auth) return sendJson(res, 401, { error: '未登录或登录已过期', code: 'AUTH_REQUIRED' });
     let body; try { body = await readJson(req, 65536); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
-    const now = nowMs(); auth.session.lastSeenAt = now;
-    auth.user.lastSeenAt = iso(now); auth.user.lastIp = getClientIp(req); auth.user.lastUserAgent = getUserAgent(req);
+    const now = nowMs(); const ip = getClientIp(req), ua = getUserAgent(req), previousIp = auth.user.lastIp;
+    auth.session.lastSeenAt = now; auth.session.ip = ip; auth.session.userAgent = ua;
+    auth.user.lastSeenAt = iso(now); auth.user.lastIp = ip; auth.user.lastUserAgent = ua;
+    securityRememberUserIp(auth.user, ip, ua, now); securityTrackAccount(ip, 'learner', auth.user.username, now);
+    if (previousIp && previousIp !== ip) addSecurityEvent(req, 'ip_changed', 'info', { actor: 'learner', username: auth.user.username, detail: `网络出口 IP 变化：${previousIp} → ${ip}` });
     auth.user.lastView = cleanText(body.view, 30) || null; auth.user.viewDetail = cleanText(body.viewDetail, 180) || null;
     if (body.progress && typeof body.progress === 'object') auth.user.progress = sanitizeProgress(body.progress);
     scheduleSave();
     return sendJson(res, 200, { ok: true, online: onlineCount(now), maxOnline: store.settings.maxOnline });
   }
   if (pathname === '/api/ai-event' && req.method === 'POST') {
-    if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
+    if (!sameOrigin(req)) { addSecurityEvent(req, 'csrf_blocked', 'warning', { actor: 'anonymous', detail: 'AI 使用事件接口拦截跨站写请求' }); return sendJson(res, 403, { error: '请求来源不被允许' }); }
     const auth = getUserFromReq(req);
     if (!auth) return sendJson(res, 401, { error: '未登录或登录已过期', code: 'AUTH_REQUIRED' });
     let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
@@ -385,32 +561,38 @@ async function handleUserApi(req, res, pathname) {
 async function handleAdminApi(req, res, pathname) {
   if (pathname === '/api/admin/login') {
     if (req.method !== 'POST') return sendJson(res, 405, { error: '请使用 POST 登录' });
-    if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
+    if (!sameOrigin(req)) { addSecurityEvent(req, 'csrf_blocked', 'warning', { actor: 'anonymous', detail: '管理员登录接口拦截跨站写请求' }); return sendJson(res, 403, { error: '请求来源不被允许' }); }
     let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
     const username = cleanText(body.username, 64); const password = typeof body.password === 'string' ? body.password : '';
     if (!username || !password || password.length > 200) return sendJson(res, 400, { error: '请输入管理员账号和密码' });
     const key = throttleKey(req, 'admin', username); const wait = throttleWait(key);
-    if (wait) return sendJson(res, 429, { error: `尝试次数过多，请 ${wait} 秒后再试` }, { 'Retry-After': String(wait) });
+    if (wait) { addSecurityEvent(req, 'rate_limited', 'warning', { actor: 'admin', username, detail: `管理员登录尝试过多，需等待 ${wait} 秒` }); return sendJson(res, 429, { error: `尝试次数过多，请 ${wait} 秒后再试` }, { 'Retry-After': String(wait) }); }
     const ok = verifyPassword(password, username === store.admin.username ? store.admin.passwordHash : DUMMY_HASH) && username === store.admin.username;
-    if (!ok) { throttleFail(key, 8, 10 * 60 * 1000); return sendJson(res, 401, { error: '管理员账号或密码不正确' }); }
+    if (!ok) { addSecurityEvent(req, 'admin_login_failed', 'warning', { actor: 'admin', username, detail: '管理员登录失败：账号或密码错误' }); throttleFail(key, 8, 10 * 60 * 1000); return sendJson(res, 401, { error: '管理员账号或密码不正确' }); }
     throttleClear(key);
     const now = nowMs(); adminSessions.clear();
     const sid = crypto.randomBytes(32).toString('hex');
     adminSessions.set(sid, { createdAt: now, lastSeenAt: now });
-    store.admin.lastLoginAt = iso(now); store.admin.lastLoginIp = getClientIp(req); saveNow();
+    store.admin.lastLoginAt = iso(now); store.admin.lastLoginIp = getClientIp(req); store.admin.lastLoginUserAgent = getUserAgent(req);
+    securityTrackAccount(getClientIp(req), 'admin', store.admin.username, now);
+    addSecurityEvent(req, 'admin_login_success', 'info', { actor: 'admin', username: store.admin.username, detail: '教师管理员登录后台成功' });
+    saveNow();
     setCookie(req, res, ADMIN_COOKIE, sid, ADMIN_MAX_MS / 1000);
     logEvent('ADMIN_LOGIN', 'teacher');
     return sendJson(res, 200, { ok: true, admin: { username: store.admin.username } });
   }
   if (pathname === '/api/admin/logout' && req.method === 'POST') {
     if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
-    const sid = parseCookies(req)[ADMIN_COOKIE]; if (sid) adminSessions.delete(sid);
+    const sid = parseCookies(req)[ADMIN_COOKIE]; if (sid) { adminSessions.delete(sid); addSecurityEvent(req, 'admin_logout', 'info', { actor: 'admin', username: store.admin.username, detail: '教师管理员退出后台' }); }
     setCookie(req, res, ADMIN_COOKIE, '', 0);
     return sendJson(res, 200, { ok: true });
   }
   const admin = getAdminFromReq(req);
   if (!admin) return sendJson(res, 401, { error: '需要管理员登录', code: 'ADMIN_AUTH_REQUIRED' });
 
+  if (pathname === '/api/admin/security/overview' && req.method === 'GET') {
+    return sendJson(res, 200, securityOverview());
+  }
   if (pathname === '/api/admin/overview' && req.method === 'GET') {
     pruneSessions();
     const now = nowMs(); const onlineMap = new Map();
@@ -432,7 +614,9 @@ async function handleAdminApi(req, res, pathname) {
     let body; try { body = await readJson(req, 4096); } catch (e) { return sendJson(res, e.status || 400, { error: e.message }); }
     const max = Number(body.maxOnline);
     if (!Number.isInteger(max) || max < 0 || max > store.users.length) return sendJson(res, 400, { error: `在线上限需为 0–${store.users.length} 的整数` });
-    store.settings.maxOnline = max; saveNow(); logEvent('ADMIN_SET', `maxOnline=${max}`);
+    store.settings.maxOnline = max;
+    addSecurityEvent(req, 'admin_action', 'info', { actor: 'admin', username: store.admin.username, detail: `调整同时在线上限为 ${max}` });
+    saveNow(); logEvent('ADMIN_SET', `maxOnline=${max}`);
     return sendJson(res, 200, { ok: true, maxOnline: max, onlineCount: onlineCount() });
   }
   if (pathname === '/api/admin/users' && req.method === 'POST') {
@@ -443,7 +627,7 @@ async function handleAdminApi(req, res, pathname) {
     const label = cleanText(body.label, 24) || '测试账号';
     if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) return sendJson(res, 400, { error: '账号需为3–32位字母、数字、点、下划线或短横线' });
     if (password.length < MIN_LEARNER_PASSWORD_LENGTH || password.length > 200) return sendJson(res, 400, { error: '密码长度需为6–200位' });
-    let user = store.users.find(u => u.username === username);
+    let user = store.users.find(u => u.username === username); const existed = !!user;
     if (user) {
       user.passwordHash = hashPassword(password); user.enabled = true; user.label = label; user.passwordChangedAt = iso(nowMs());
     } else {
@@ -451,7 +635,9 @@ async function handleAdminApi(req, res, pathname) {
       user = { id, label, username, passwordHash: hashPassword(password), enabled: true, createdAt: iso(nowMs()), passwordChangedAt: iso(nowMs()), lastLoginAt: null, lastLoginIp: null, loginCount: 0, lastSeenAt: null, lastIp: null, lastUserAgent: null, lastView: null, viewDetail: null, aiCount: 0, lastAiAt: null, lastAiQuery: null, progress: null };
       store.users.push(user);
     }
-    removeUserSessions(username); await saveNow();
+    removeUserSessions(username);
+    addSecurityEvent(req, 'admin_action', 'warning', { actor: 'admin', username: store.admin.username, detail: existed ? `重置已有学生账号密码：${username}` : `创建学生账号：${username}（仅学生权限）` });
+    await saveNow();
     logEvent('ADMIN_USER_UPSERT', username + ' role=learner');
     return sendJson(res, 200, { ok: true, user: { id: user.id, username: user.username, label: user.label, role: 'learner' }, totalAccounts: store.users.length });
   }
@@ -467,6 +653,7 @@ async function handleAdminApi(req, res, pathname) {
     const kicked = removeUserSessions(user.username);
     // A password reset should also release failed-login lockouts for this learner.
     for (const k of throttle.keys()) if (k.startsWith('user|') && k.endsWith('|' + user.username.toLowerCase())) throttle.delete(k);
+    addSecurityEvent(req, 'admin_password_reset', 'warning', { actor: 'admin', username: store.admin.username, detail: `重设学生 ${user.username} 的登录密码；踢下线 ${kicked} 个会话` });
     await saveNow();
     logEvent('ADMIN_PASSWORD_RESET', `${user.username} kicked=${kicked}`);
     return sendJson(res, 200, { ok: true, username: user.username, label: user.label, kicked, passwordChangedAt: user.passwordChangedAt });
@@ -491,6 +678,7 @@ async function handleAdminApi(req, res, pathname) {
     // A teacher password change revokes every admin session, including this one.
     adminSessions.clear();
     for (const k of throttle.keys()) if (k.startsWith('admin|')) throttle.delete(k);
+    addSecurityEvent(req, 'admin_password_changed', 'warning', { actor: 'admin', username: store.admin.username, detail: '管理员修改教师后台密码；撤销全部后台会话' });
     await saveNow();
     setCookie(req, res, ADMIN_COOKIE, '', 0);
     logEvent('ADMIN_PASSWORD_CHANGED', 'teacher sessions_revoked=all');
@@ -503,6 +691,7 @@ async function handleAdminApi(req, res, pathname) {
     if (!user || typeof body.enabled !== 'boolean') return sendJson(res, 400, { error: '参数错误' });
     user.enabled = body.enabled;
     if (!user.enabled) { removeUserSessions(user.username); user.lastSeenAt = iso(nowMs()); }
+    addSecurityEvent(req, 'account_toggled', 'warning', { actor: 'admin', username: store.admin.username, detail: `${user.enabled ? '启用' : '停用'}学生账号：${user.username}` });
     saveNow(); logEvent('ADMIN_TOGGLE', `${user.username}=${user.enabled ? 'on' : 'off'}`);
     return sendJson(res, 200, { ok: true, username: user.username, enabled: user.enabled });
   }
@@ -512,6 +701,7 @@ async function handleAdminApi(req, res, pathname) {
     const user = store.users.find(u => u.username === cleanText(body.username, 64));
     if (!user) return sendJson(res, 404, { error: '账号不存在' });
     const n = removeUserSessions(user.username); user.lastSeenAt = iso(nowMs()); scheduleSave();
+    addSecurityEvent(req, 'admin_action', 'info', { actor: 'admin', username: store.admin.username, detail: `强制学生 ${user.username} 下线；注销 ${n} 个会话` });
     logEvent('ADMIN_KICK', user.username);
     return sendJson(res, 200, { ok: true, kicked: n });
   }
@@ -519,6 +709,7 @@ async function handleAdminApi(req, res, pathname) {
     if (!sameOrigin(req)) return sendJson(res, 403, { error: '请求来源不被允许' });
     let n = 0; const now = iso(nowMs());
     for (const [sid, s] of userSessions) { userSessions.delete(sid); n++; const u = store.users.find(x => x.username === s.username); if (u) u.lastSeenAt = now; }
+    addSecurityEvent(req, 'admin_action', 'warning', { actor: 'admin', username: store.admin.username, detail: `全部强制下线；注销 ${n} 个学生会话` });
     scheduleSave(); logEvent('ADMIN_KICK_ALL', `count=${n}`);
     return sendJson(res, 200, { ok: true, kicked: n });
   }
@@ -561,6 +752,7 @@ async function handle(req, res) {
 }
 
 const server = http.createServer((req, res) => {
+  try { observeRequest(req, res, Date.now()); } catch (e) { console.error('Traffic telemetry error:', e && e.message); }
   handle(req, res).catch(err => {
     console.error('Unhandled request error:', err && err.message);
     if (!res.headersSent) sendJson(res, err.status || 500, { error: err.status && err.status < 500 ? err.message : '服务器内部错误' });
@@ -573,6 +765,7 @@ async function start() {
   server.listen(PORT, HOST, () => {
     console.log(`International Finance Classroom server listening on http://${HOST}:${PORT} (storage=${USE_DB ? 'Neon PostgreSQL' : 'local file'})`);
     console.log(`Admin terminal: http://${HOST}:${PORT}/admin.html`);
+    console.log(`Security console (admin only): http://${HOST}:${PORT}/security.html`);
     console.log(`Loaded ${store.users.length} learner accounts; maxOnline=${store.settings.maxOnline}`);
   });
 }

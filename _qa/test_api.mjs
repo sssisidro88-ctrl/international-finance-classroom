@@ -59,6 +59,10 @@ r = await req('/app.js'); check('未登录无法取到应用脚本', r.res.statu
 r = await req('/favicon.svg'); check('图标可访问', r.res.status === 200, r.res.status);
 r = await req('/healthz'); check('健康检查正常', r.res.status === 200 && r.json?.ok === true, r.res.status);
 r = await req('/api/admin/overview'); check('未授权拿不到后台数据', r.res.status === 401, r.res.status);
+r = await req('/api/admin/security/overview'); check('未授权拿不到网络安全数据', r.res.status === 401, r.res.status);
+r = await req('/security.html'); check('网络安全后台页面可加载但无数据', r.res.status === 200 && r.text.includes('网络安全后台') && r.text.includes('ADMIN ONLY'), r.res.status);
+r = await req('/security.js'); check('网络安全后台脚本可加载', r.res.status === 200 && r.text.includes('/api/admin/security/overview'), r.res.status);
+r = await req('/security.css'); check('网络安全后台样式可加载', r.res.status === 200 && r.text.includes('.sec-stats'), r.res.status);
 r = await req('/api/me'); check('未登录 /api/me 返回401', r.res.status === 401, r.res.status);
 r = await req('/server.js'); check('未登录无法读取服务端源码', r.res.status === 302, r.res.status);
 
@@ -106,6 +110,16 @@ check('后台同步学生具体进度', u1.progress.answered === 12 && u1.progre
 check('后台同步AI提问次数与内容', u1.aiCount === 1 && u1.lastAiQuery.includes('BSI'), u1.aiCount);
 check('后台响应无密码哈希', !r.text.includes('passwordHash') && !r.text.includes(users[0].password), '');
 check('后台返回账号21个（20个学生＋测试账号）', ov.accounts.length === 21 && ov.totalAccounts === 21, ov.accounts.length);
+r = await req('/api/admin/security/overview', { cookie: cookie1 });
+check('普通学生会话不能访问网络安全数据', r.res.status === 401, r.res.status);
+r = await req('/api/admin/security/overview', { cookie: adminCookie });
+let sec = r.json;
+check('管理员可读取网络安全态势且声明最小化采集', r.res.status === 200 && sec.ok === true && String(sec.privacy).includes('不记录密码'), r.res.status);
+check('安全响应不含密码哈希或明文', !r.text.includes('passwordHash') && !r.text.includes(users[0].password) && !r.text.includes(adminPass), '');
+check('在线会话展示账号、IP、设备与近期IP记录', sec.onlineSessions.length === 1 && sec.onlineSessions[0].username === users[0].username && !!sec.onlineSessions[0].ip && sec.onlineSessions[0].userAgent.length > 0 && sec.accounts.find(a => a.username === users[0].username).recentIps.length >= 1, sec.onlineSessions[0]?.ip || '');
+check('流量统计含30个分钟桶并累计请求', Array.isArray(sec.traffic.buckets) && sec.traffic.buckets.length === 30 && sec.summary.totalRequests > 0 && sec.summary.recentRequests > 0, sec.summary.totalRequests);
+check('安全审计记录登录失败、跨站拦截与管理员登录', sec.recentEvents.some(e => e.type === 'login_failed' && e.username === users[0].username) && sec.recentEvents.some(e => e.type === 'csrf_blocked') && sec.recentEvents.some(e => e.type === 'admin_login_success'), sec.recentEvents.length);
+check('同IP多次认证失败触发警告信号', sec.alerts.some(a => a.code === 'repeated_auth_failures' && a.level === 'warning'), sec.alerts.length);
 
 // ---------- control online count ----------
 r = await req('/api/admin/settings', { method: 'POST', cookie: adminCookie, headers: { Origin: 'https://evil.example' }, body: { maxOnline: 1 } }); check('跨站修改后台设置被拒', r.res.status === 403, r.res.status);
@@ -116,6 +130,9 @@ r = await req('/api/admin/kick', { method: 'POST', cookie: adminCookie, body: { 
 r = await req('/api/me', { cookie: cookie1 }); check('被强制下线后旧会话失效', r.res.status === 401, r.res.status);
 r = await req('/api/login', { method: 'POST', body: { username: users[1].username, password: users[1].password } });
 let cookie2 = cookieOf(r.res, 'fin_sid'); check('空出在线名额后第2个学生登录成功', r.res.status === 200 && !!cookie2, r.res.status);
+r = await req('/api/admin/security/overview', { cookie: adminCookie }); let secShared = r.json;
+check('后端识别同IP多个学生账号并给出提醒', secShared.alerts.some(a => a.code === 'shared_ip' && a.level === 'notice') && secShared.summary.onlineLearners === 1 && secShared.onlineSessions.some(s => s.username === users[1].username), secShared.onlineSessions.map(s => s.username).join(','));
+check('出口IP活动关联成功认证的学生与管理员', secShared.topIPs.some(ip => ip.accounts.some(a => a.actor === 'learner') && ip.accounts.some(a => a.actor === 'admin')), secShared.topIPs.length);
 
 // relogin same account while at maxOnline=1 replaces old session and keeps online count at 1
 r = await req('/api/login', { method: 'POST', body: { username: users[1].username, password: users[1].password } });
@@ -204,6 +221,9 @@ check('临时管理员密码已失效', r.res.status === 401, r.res.status);
 r = await req('/api/admin/login', { method: 'POST', body: { username: adminUser, password: adminPass } });
 let adminCookie3 = cookieOf(r.res, 'fin_admin_sid'); check('原管理员密码恢复可登录', r.res.status === 200 && !!adminCookie3, r.res.status);
 adminCookie = adminCookie3;
+r = await req('/api/admin/security/overview', { cookie: adminCookie }); let secFinal = r.json;
+check('安全审计覆盖密码重设、后台改密与管理操作', ['admin_password_reset', 'admin_password_changed', 'account_toggled', 'admin_action'].every(t => secFinal.recentEvents.some(e => e.type === t)), secFinal.recentEvents.length);
+check('审计事件数量受限且日志不含明文凭据', secFinal.recentEvents.length <= 300 && !r.text.includes('passwordHash') && !r.text.includes(users[0].password) && !r.text.includes(adminPass) && !r.text.includes('ResetPass#2026') && !r.text.includes('AdminTemp#2026x'), secFinal.recentEvents.length);
 
 // admin logout
 r = await req('/api/admin/logout', { method: 'POST', cookie: adminCookie, body: {} }); check('管理员退出登录', r.res.status === 200, r.res.status);

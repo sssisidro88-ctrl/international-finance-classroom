@@ -51,6 +51,9 @@ button:disabled { cursor: wait; opacity: .62; }
 .admin-clock { color: #8bb0a5; font: 12px/1.5 var(--a-mono); letter-spacing: .03em; padding: 0 6px; }
 .admin-top-btn { border: 1px solid #294653; border-radius: 7px; background: #0c202b; color: #b3cdc5; font-size: 11px; padding: 6px 10px; }
 .admin-top-btn:hover { border-color: #438f85; color: #e1f4e9; }
+.admin-security-link { display: inline-flex; align-items: center; text-decoration: none; color: #8fe4dc; border-color: #2a676f; background: #0c3039; }
+.admin-security-link::before { content: "◈"; margin-right: 4px; font-size: 10px; }
+.admin-security-link:hover { text-decoration: none; }
 .admin-logout-btn { color: #dbb1a8; border-color: #4a3533; }
 .admin-main { max-width: 1430px; margin: 0 auto; padding: 33px 28px 60px; }
 .admin-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 22px; }

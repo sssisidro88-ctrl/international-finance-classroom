@@ -50,7 +50,7 @@
         <div>
           <span class="eyebrow">SECURITY OPERATIONS / ADMIN ONLY</span>
           <h1>网络安全后台</h1>
-          <p>只读查看学生与访客的 IP、设备摘要、在线会话、访问流量和账号安全事件。仅记录网络与认证元数据；<strong>不记录密码、AI Key、请求正文或答题内容</strong>。</p>
+          <p>只读查看学生与访客的 IP、设备摘要、在线会话、访问流量和账号安全事件。地区分布仅将公开 IP 交给第三方做粗粒度估算、用于汇总统计；<strong>不记录密码、AI Key、请求正文或答题内容</strong>。</p>
         </div>
         <div class="sec-updated" id="sec-updated">等待安全数据…</div>
       </section>
@@ -86,6 +86,27 @@
           </div>
           <div class="sec-alerts" id="sec-alerts"><div class="sec-alert-empty">正在分析安全信号…</div></div>
         </article>
+      </section>
+
+      <section class="sec-card sec-geo-card" aria-labelledby="sec-geo-title">
+        <div class="sec-card-head">
+          <div><span class="eyebrow">REGIONAL INSIGHTS / THIRD-PARTY GEO ESTIMATES</span><h2 id="sec-geo-title">用户地区分布 <span class="sec-geo-stat-tag">仅统计</span></h2></div>
+          <span class="sec-card-note" id="sec-geo-status">等待地区画像…</span>
+        </div>
+        <div class="sec-geo-body">
+          <div class="sec-geo-main">
+            <div class="sec-geo-subhead"><span>学生账号数 · 按最近一次出口 IP 的省级地区估算</span><span id="sec-geo-progress">—</span></div>
+            <div class="sec-geo-regions" id="sec-geo-regions"><div class="sec-alert-empty">正在读取地区统计…</div></div>
+          </div>
+          <aside class="sec-geo-side">
+            <h3>城市估算 TOP</h3>
+            <div id="sec-geo-cities" class="sec-geo-cities"><span class="sec-muted">等待画像…</span></div>
+            <div class="sec-geo-method">
+              <strong>数据来源与用途</strong>
+              <p>仅将公开可路由 IP 通过 HTTPS 发送给 <a href="https://freeipapi.com" target="_blank" rel="noopener noreferrer">FreeIPAPI</a>，获取国家/省州/城市/ASN 的<strong>粗粒度估算</strong>。结果缓存于Neon，仅用于“哪个地区使用人数/活跃度较多”的汇总统计，不用于自动封禁、身份认定或广告画像；本地/内网/保留地址不会发出。IP 定位可能偏差到运营商节点或相邻城市。</p>
+            </div>
+          </aside>
+        </div>
       </section>
 
       <section class="sec-card sec-table-card">
@@ -155,7 +176,7 @@
 
       <footer class="sec-privacy">
         <span class="term-logo">SEC</span>
-        <p><strong>最小化采集 · 仅管理员可见</strong><br>本页仅显示技术性网络元数据与账号安全事件，不记录或展示请求正文、密码、AI Key、答题内容或输入内容；不调用第三方 IP 地理画像服务。</p>
+        <p><strong>最小化采集 · 仅管理员可见 · 地理画像仅作统计</strong><br>本页不记录或展示请求正文、密码、AI Key、答题内容或输入内容。公开 IP 的地区估算来自第三方 FreeIPAPI（HTTPS、缓存30天、仅汇总统计）；本地/内网地址不发送给第三方，不对第三方提供账号名或成绩。</p>
       </footer>
     </main>
   </div>

@@ -10,6 +10,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const net = require('node:net');
 const { URL } = require('node:url');
 const { verifyPassword, hashPassword } = require('./lib/auth');
 
@@ -35,6 +36,14 @@ const MIN_LEARNER_PASSWORD_LENGTH = 6;
 const MIN_ADMIN_PASSWORD_LENGTH = 8;
 const SECURITY_EVENT_LIMIT = 300;
 const SECURITY_ACTIVITY_LIMIT = 2000;
+// Coarse IP geolocation is used only for aggregate regional statistics, with a persistent cache.
+const GEOIP_ENABLED = process.env.GEOIP_ENABLED !== '0';
+const GEOIP_PROVIDER = 'FreeIPAPI';
+const GEOIP_PROVIDER_URL = process.env.GEOIP_PROVIDER_URL || 'https://freeipapi.com/api/json/';
+const GEOIP_CACHE_LIMIT = 500;
+const GEOIP_MIN_INTERVAL_MS = 1250; // 48/min, below FreeIPAPI free limit (60/min, 10/10s)
+const GEOIP_OK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const GEOIP_ERROR_TTL_MS = 15 * 60 * 1000;
 const SERVER_STARTED = Date.now();
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -56,6 +65,7 @@ const traffic = {
   startedAt: SERVER_STARTED, totalRequests: 0, apiRequests: 0, pageRequests: 0, errorResponses: 0, blockedResponses: 0,
   minuteBuckets: new Map(), ipActivity: new Map()
 };
+const geoRuntime = { queue: [], queued: new Set(), inFlight: null, timer: null, lastRequestAt: 0, cooldownUntil: 0, lastSuccessAt: null, lastError: null, lastErrorAt: null, okCount: 0, errorCount: 0 };
 
 function nowMs() { return Date.now(); }
 function iso(ms) { return new Date(ms).toISOString(); }
@@ -121,6 +131,13 @@ function ensureSecurityState() {
   }
   if (!Array.isArray(store.security.events)) { store.security.events = []; changed = true; }
   if (store.security.events.length > SECURITY_EVENT_LIMIT) { store.security.events = store.security.events.slice(-SECURITY_EVENT_LIMIT); changed = true; }
+  if (!store.security.geoCache || typeof store.security.geoCache !== 'object' || Array.isArray(store.security.geoCache)) { store.security.geoCache = {}; changed = true; }
+  const geoKeys = Object.keys(store.security.geoCache);
+  if (geoKeys.length > GEOIP_CACHE_LIMIT) {
+    geoKeys.sort((a, b) => String(store.security.geoCache[a].fetchedAt || '').localeCompare(String(store.security.geoCache[b].fetchedAt || '')));
+    for (const key of geoKeys.slice(0, geoKeys.length - GEOIP_CACHE_LIMIT)) delete store.security.geoCache[key];
+    changed = true;
+  }
   return changed;
 }
 // The original roster used random fin_xxxxxx usernames. Normalise the 20 labelled learners
@@ -211,6 +228,7 @@ function securityIpEntry(ip, at) {
   if (!entry) {
     entry = { ip: key, firstSeenAt: at, lastSeenAt: at, requests: 0, apiRequests: 0, pageRequests: 0, errorResponses: 0, blockedResponses: 0, incidents: 0, lastIncidentAt: null, lastPath: '', lastMethod: '', lastStatus: 0, accounts: new Map(), userAgents: new Map() };
     traffic.ipActivity.set(key, entry);
+    queueGeoLookup(key);
     if (traffic.ipActivity.size > SECURITY_ACTIVITY_LIMIT) { const oldest = traffic.ipActivity.keys().next().value; traffic.ipActivity.delete(oldest); }
   }
   return entry;
@@ -219,6 +237,109 @@ function securityTrackAccount(ip, actor, username, at) {
   const entry = securityIpEntry(ip, at); if (!entry || !username) return;
   const key = actor + ':' + username;
   if (!entry.accounts.has(key)) entry.accounts.set(key, { actor, username });
+}
+function normalizeIpAddress(raw) {
+  let s = cleanText(raw, 64).trim();
+  if (s.toLowerCase().startsWith('::ffff:')) s = s.slice(7);
+  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+  return s;
+}
+function isPublicIp(raw) {
+  const s = normalizeIpAddress(raw); const version = net.isIP(s);
+  if (version === 4) {
+    const p = s.split('.').map(Number); if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    if (p[0] === 0 || p[0] === 10 || p[0] === 127 || p[0] >= 224) return false;
+    if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return false;       // carrier-grade NAT
+    if (p[0] === 169 && p[1] === 254) return false;                     // link-local
+    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return false;         // private
+    if (p[0] === 192 && p[1] === 168) return false;                     // private
+    if (p[0] === 192 && p[1] === 0 && p[2] === 0) return false;         // IETF protocol assignments
+    if (p[0] === 198 && (p[1] === 18 || p[1] === 19)) return false;     // benchmarking
+    if (p[0] === 198 && p[1] === 51 && p[2] === 100) return false;      // documentation
+    if (p[0] === 203 && p[1] === 0 && p[2] === 113) return false;       // documentation
+    return true;
+  }
+  if (version === 6) {
+    const s6 = s.toLowerCase();
+    if (s6 === '::1' || s6 === '::' || /^2001:db8:/.test(s6)) return false; // loopback / unspecified / documentation
+    if (/^f[cd]/.test(s6) || /^fe[89ab]/.test(s6) || /^ff/.test(s6)) return false; // ULA / link-local / multicast
+    return true;
+  }
+  return false;
+}
+function geoCacheEntry(ip) { return store && store.security && store.security.geoCache ? store.security.geoCache[normalizeIpAddress(ip)] : null; }
+function geoCacheSet(ip, entry) {
+  if (!store || !store.security || !store.security.geoCache) return;
+  const cache = store.security.geoCache; const key = normalizeIpAddress(ip);
+  if (!cache[key] && Object.keys(cache).length >= GEOIP_CACHE_LIMIT) {
+    const oldest = Object.keys(cache).sort((a, b) => String(cache[a].fetchedAt || '').localeCompare(String(cache[b].fetchedAt || ''))).slice(0, Math.max(1, Math.floor(GEOIP_CACHE_LIMIT / 10)));
+    for (const oldKey of oldest) delete cache[oldKey];
+  }
+  cache[key] = entry;
+}
+function geoPublicView(ip) {
+  const key = normalizeIpAddress(ip); if (!key) return { status: 'none' };
+  if (!isPublicIp(key)) return { status: 'local', note: '本地 / 内网 / 保留地址，不发送给第三方' };
+  if (!GEOIP_ENABLED) return { status: 'disabled', note: '地理画像已关闭' };
+  const g = geoCacheEntry(key);
+  if (g && g.status === 'ok') return { status: 'ok', country: g.country || '', countryCode: g.countryCode || '', region: g.region || '', city: g.city || '', asn: g.asn || '', organization: g.organization || '', isProxy: !!g.isProxy, source: g.source || 'freeipapi.com', fetchedAt: g.fetchedAt || null };
+  if (g && g.status === 'error') { queueGeoLookup(key); return { status: 'error', message: g.error || '暂时无法获取', fetchedAt: g.fetchedAt || null }; }
+  queueGeoLookup(key); return { status: 'pending' };
+}
+function scheduleGeoWorker(delay) {
+  if (geoRuntime.timer) return;
+  geoRuntime.timer = setTimeout(() => { geoRuntime.timer = null; geoRuntimeWorker().catch(e => { console.error('Geolocation worker error:', e && e.message); scheduleGeoWorker(5000); }); }, Math.max(0, delay));
+  if (geoRuntime.timer.unref) geoRuntime.timer.unref();
+}
+function queueGeoLookup(rawIp) {
+  if (!GEOIP_ENABLED || !store || !store.security || !store.security.geoCache) return;
+  const ip = normalizeIpAddress(rawIp); if (!isPublicIp(ip)) return;
+  const cached = store.security.geoCache[ip];
+  if (cached && cached.expiresAt && Date.parse(cached.expiresAt) > Date.now()) return;
+  if (geoRuntime.queued.has(ip) || geoRuntime.inFlight === ip) return;
+  geoRuntime.queue.push(ip); geoRuntime.queued.add(ip); scheduleGeoWorker(0);
+}
+async function geoRuntimeWorker() {
+  if (geoRuntime.inFlight) return;
+  const wait = Math.max(0, GEOIP_MIN_INTERVAL_MS - (Date.now() - geoRuntime.lastRequestAt), geoRuntime.cooldownUntil - Date.now());
+  if (wait > 0) { scheduleGeoWorker(wait); return; }
+  const ip = geoRuntime.queue.shift(); if (!ip) return;
+  geoRuntime.queued.delete(ip); geoRuntime.inFlight = ip; geoRuntime.lastRequestAt = Date.now();
+  try {
+    const resp = await fetch(GEOIP_PROVIDER_URL + encodeURIComponent(ip), { headers: { 'Accept': 'application/json', 'User-Agent': 'InternationalFinanceClassroom/1.0 (aggregate security statistics)' }, signal: AbortSignal.timeout(9000) });
+    if (resp.status === 429) { geoRuntime.cooldownUntil = Date.now() + 65000; throw new Error('第三方地理服务限流（429），稍后重试'); }
+    if (!resp.ok) throw new Error('第三方地理服务返回 HTTP ' + resp.status);
+    let data; try { data = await resp.json(); } catch (e) { throw new Error('第三方地理服务返回的数据格式无效'); }
+    if (!data || (!data.countryName && !data.countryCode)) throw new Error('第三方地理服务未返回有效地区');
+    const fetchedAt = iso(Date.now());
+    const entry = {
+      status: 'ok', ip: normalizeIpAddress(data.ipAddress || ip), country: cleanText(data.countryName || '', 60), countryCode: cleanText(data.countryCode || '', 8),
+      region: cleanText(data.regionName || '', 80), city: cleanText(data.cityName || '', 80), asn: cleanText(String(data.asn || ''), 24), organization: cleanText(data.asnOrganization || '', 140),
+      isProxy: !!data.isProxy, source: 'freeipapi.com', fetchedAt, expiresAt: iso(Date.now() + GEOIP_OK_TTL_MS)
+    };
+    geoCacheSet(ip, entry); geoRuntime.okCount++; geoRuntime.lastSuccessAt = fetchedAt; geoRuntime.lastError = null; geoRuntime.lastErrorAt = null; scheduleSave();
+  } catch (e) {
+    const message = cleanText((e && e.message) || '查询失败', 160); const fetchedAt = iso(Date.now());
+    geoRuntime.errorCount++; geoRuntime.lastError = message; geoRuntime.lastErrorAt = fetchedAt;
+    const prev = store.security.geoCache[ip];
+    if (prev && prev.status === 'ok') { prev.lastError = message; prev.lastErrorAt = fetchedAt; prev.expiresAt = iso(Date.now() + GEOIP_ERROR_TTL_MS); }
+    else geoCacheSet(ip, { status: 'error', error: message, source: 'freeipapi.com', fetchedAt, expiresAt: iso(Date.now() + GEOIP_ERROR_TTL_MS) });
+    scheduleSave();
+  } finally {
+    geoRuntime.inFlight = null;
+    if (geoRuntime.queue.length) scheduleGeoWorker(Math.max(GEOIP_MIN_INTERVAL_MS, geoRuntime.cooldownUntil - Date.now()));
+  }
+}
+function queueKnownGeoLookups() {
+  if (!GEOIP_ENABLED || !store || !store.security) return;
+  const seen = new Set(); const add = ip => { const k = normalizeIpAddress(ip); if (k && isPublicIp(k)) seen.add(k); };
+  for (const ip of traffic.ipActivity.keys()) add(ip);
+  for (const user of store.users) {
+    add(user.lastIp); add(user.lastLoginIp);
+    if (Array.isArray(user.recentIps)) for (const record of user.recentIps) add(record && record.ip);
+  }
+  add(store.admin.lastLoginIp);
+  for (const ip of seen) queueGeoLookup(ip);
 }
 function securityRememberUserIp(user, ip, userAgent, at) {
   const key = cleanText(ip, 64); if (!user || !key) return;
@@ -393,8 +514,45 @@ function publicAccount(u, now, onlineSet) {
   };
 }
 
+function geographyStats(onlineMap) {
+  const regions = new Map();
+  const getRegion = g => {
+    const key = (g.countryCode || g.country || '?') + '|' + (g.region || '');
+    let region = regions.get(key);
+    if (!region) { region = { key, country: g.country || '', countryCode: g.countryCode || '', region: g.region || '', accounts: 0, onlineAccounts: 0, requests: 0, ipSet: new Set(), cities: new Map() }; regions.set(key, region); }
+    return region;
+  };
+  let resolvedAccounts = 0, pendingAccounts = 0, localAccounts = 0, failedAccounts = 0, noIpAccounts = 0;
+  for (const u of store.users) {
+    const session = onlineMap.get(u.username);
+    const ip = normalizeIpAddress((session && session.ip) || u.lastIp || u.lastLoginIp || (Array.isArray(u.recentIps) && u.recentIps.length ? u.recentIps[u.recentIps.length - 1].ip : ''));
+    if (!ip) { noIpAccounts++; continue; }
+    if (!isPublicIp(ip)) { localAccounts++; continue; }
+    if (!GEOIP_ENABLED) continue;
+    const g = geoCacheEntry(ip);
+    if (g && g.status === 'ok') {
+      resolvedAccounts++; const region = getRegion(g); region.accounts++; if (session) region.onlineAccounts++; region.ipSet.add(ip);
+      if (g.city) { const city = region.cities.get(g.city) || { city: g.city, accounts: 0 }; city.accounts++; region.cities.set(g.city, city); }
+    } else if (g && g.status === 'error') failedAccounts++; else { pendingAccounts++; queueGeoLookup(ip); }
+  }
+  for (const e of traffic.ipActivity.values()) {
+    if (!isPublicIp(e.ip)) continue; const g = geoCacheEntry(e.ip); if (!g || g.status !== 'ok') continue;
+    const region = getRegion(g); region.requests += e.requests; region.ipSet.add(normalizeIpAddress(e.ip));
+  }
+  const byRegion = [...regions.values()].map(r => ({ country: r.country, countryCode: r.countryCode, region: r.region, accounts: r.accounts, onlineAccounts: r.onlineAccounts, requests: r.requests, ipCount: r.ipSet.size, cities: [...r.cities.values()].sort((a, b) => b.accounts - a.accounts).slice(0, 6) }))
+    .sort((a, b) => b.accounts - a.accounts || b.onlineAccounts - a.onlineAccounts || b.requests - a.requests || String(a.country).localeCompare(String(b.country)) || String(a.region).localeCompare(String(b.region)));
+  const countries = new Map();
+  for (const r of byRegion) {
+    const key = r.countryCode || r.country || '?'; let c = countries.get(key);
+    if (!c) { c = { key, country: r.country || '', countryCode: r.countryCode || '', accounts: 0, onlineAccounts: 0, requests: 0, regionCount: 0 }; countries.set(key, c); }
+    c.accounts += r.accounts; c.onlineAccounts += r.onlineAccounts; c.requests += r.requests; c.regionCount++;
+  }
+  const cached = Object.values(store.security.geoCache || {});
+  return { byRegion, byCountry: [...countries.values()].sort((a, b) => b.accounts - a.accounts || b.requests - a.requests), resolvedAccounts, pendingAccounts, localAccounts, failedAccounts, noIpAccounts, totalAccounts: store.users.length, cache: { total: cached.length, ok: cached.filter(g => g && g.status === 'ok').length, error: cached.filter(g => g && g.status === 'error').length } };
+}
 function securityOverview(now = nowMs()) {
   pruneSessions(now);
+  if (GEOIP_ENABLED) queueKnownGeoLookups();
   const onlineMap = new Map();
   for (const s of userSessions.values()) if (now - s.lastSeenAt <= ONLINE_WINDOW_MS) onlineMap.set(s.username, s);
   const onlineSet = new Set(onlineMap.keys());
@@ -444,6 +602,13 @@ function securityOverview(now = nowMs()) {
     lastPath: e.lastPath, lastMethod: e.lastMethod, lastStatus: e.lastStatus,
     accounts: [...e.accounts.values()], userAgents: [...e.userAgents.keys()].slice(0, 3)
   }));
+  for (const account of accounts) {
+    const session = onlineMap.get(account.username);
+    const latestIp = (session && session.ip) || account.lastIp || account.lastLoginIp || (account.recentIps[0] && account.recentIps[0].ip) || '';
+    account.latestIp = normalizeIpAddress(latestIp); account.geo = geoPublicView(latestIp);
+  }
+  for (const entry of topIPs) entry.geo = geoPublicView(entry.ip);
+  const geography = geographyStats(onlineMap);
 
   const alerts = [];
   const failByIp = new Map();
@@ -472,6 +637,8 @@ function securityOverview(now = nowMs()) {
       trackedIps: traffic.ipActivity.size, eventCount: events.length, warningCount: alerts.filter(a => a.level === 'warning' || a.level === 'critical').length
     },
     traffic: { windowMinutes: 30, buckets }, alerts, topIPs, onlineSessions, accounts,
+    geo: { enabled: GEOIP_ENABLED, provider: GEOIP_PROVIDER, providerUrl: 'https://freeipapi.com', ttlDays: 30, cacheLimit: GEOIP_CACHE_LIMIT, minIntervalMs: GEOIP_MIN_INTERVAL_MS, queued: geoRuntime.queue.length, inFlight: geoRuntime.inFlight || null, lastSuccessAt: geoRuntime.lastSuccessAt, lastError: geoRuntime.lastError, lastErrorAt: geoRuntime.lastErrorAt },
+    geography,
     admin: { username: store.admin.username, lastLoginAt: store.admin.lastLoginAt || null, lastLoginIp: store.admin.lastLoginIp || null, lastLoginUserAgent: store.admin.lastLoginUserAgent || null, passwordChangedAt: store.admin.passwordChangedAt || null, activeSessions: adminSessions.size },
     recentEvents: events
   };
@@ -767,6 +934,7 @@ async function start() {
     console.log(`Admin terminal: http://${HOST}:${PORT}/admin.html`);
     console.log(`Security console (admin only): http://${HOST}:${PORT}/security.html`);
     console.log(`Loaded ${store.users.length} learner accounts; maxOnline=${store.settings.maxOnline}`);
+    if (GEOIP_ENABLED) { console.log(`Coarse IP geolocation for aggregate statistics: ${GEOIP_PROVIDER} (HTTPS, cached, rate-limited)`); queueKnownGeoLookups(); }
   });
 }
 start();

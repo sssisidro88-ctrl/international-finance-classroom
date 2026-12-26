@@ -1,5 +1,5 @@
 {
-  "passed": 104,
+  "passed": 106,
   "failed": 0,
   "checks": [
     {
@@ -201,6 +201,16 @@
       "name": "管理员可读取网络安全态势且声明最小化采集",
       "ok": true,
       "detail": "200"
+    },
+    {
+      "name": "地理画像由授权第三方HTTPS提供并标明仅统计用途",
+      "ok": true,
+      "detail": "{\"provider\":\"FreeIPAPI\",\"ttlDays\":30}"
+    },
+    {
+      "name": "本地/内网IP不发送给第三方并标记为local",
+      "ok": true,
+      "detail": "1"
     },
     {
       "name": "安全响应不含密码哈希或明文",
@@ -523,5 +533,5 @@
       "detail": "401"
     }
   ],
-  "timestamp": "2026-12-26T08:48:03.363Z"
+  "timestamp": "2026-12-26T09:14:07.007Z"
 }

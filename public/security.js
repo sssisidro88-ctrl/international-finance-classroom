@@ -9,6 +9,9 @@
     admin_login_success: '管理员登录成功', admin_login_failed: '管理员登录失败', admin_logout: '管理员退出', admin_action: '管理员操作', admin_password_reset: '管理员重设学生密码',
     admin_password_changed: '管理员修改后台密码', account_toggled: '启用 / 停用账号'
   };
+  const COUNTRY_ZH = { CN: '中国', HK: '中国香港', MO: '中国澳门', TW: '中国台湾', US: '美国', GB: '英国', SG: '新加坡', JP: '日本', KR: '韩国', AU: '澳大利亚', CA: '加拿大', DE: '德国', FR: '法国', RU: '俄罗斯', MY: '马来西亚', TH: '泰国', VN: '越南', IN: '印度', ID: '印度尼西亚', PH: '菲律宾', NZ: '新西兰', IT: '意大利', ES: '西班牙', NL: '荷兰', SE: '瑞典', CH: '瑞士', AE: '阿联酋' };
+  const REGION_ZH = { zhejiang: '浙江', jiangsu: '江苏', guangdong: '广东', fujian: '福建', shandong: '山东', henan: '河南', sichuan: '四川', hubei: '湖北', hunan: '湖南', anhui: '安徽', jiangxi: '江西', hebei: '河北', shaanxi: '陕西', shanxi: '山西', liaoning: '辽宁', jilin: '吉林', heilongjiang: '黑龙江', yunnan: '云南', guizhou: '贵州', guangxi: '广西', hainan: '海南', gansu: '甘肃', qinghai: '青海', ningxia: '宁夏', xinjiang: '新疆', tibet: '西藏', 'inner mongolia': '内蒙古', beijing: '北京', shanghai: '上海', tianjin: '天津', chongqing: '重庆', 'hong kong': '香港', macau: '澳门', taiwan: '台湾' };
+  const CITY_ZH = { hangzhou: '杭州', ningbo: '宁波', zhoushan: '舟山', wenzhou: '温州', jiaxing: '嘉兴', huzhou: '湖州', shaoxing: '绍兴', jinhua: '金华', quzhou: '衢州', taizhou: '台州', lishui: '丽水', shanghai: '上海', beijing: '北京', shenzhen: '深圳', guangzhou: '广州', nanjing: '南京', suzhou: '苏州', chengdu: '成都', wuhan: '武汉', chongqing: '重庆', tianjin: '天津', xian: '西安' };
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function fmtTime(v) { if (!v) return '—'; const d = new Date(v); return isNaN(d.getTime()) ? '—' : d.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
@@ -64,6 +67,19 @@
     if (m) model = m[1].trim();
     return [os, model, browser].filter(Boolean).join(' · ');
   }
+  function countryLabel(code, name) { return COUNTRY_ZH[String(code || '').toUpperCase()] || name || code || '未知国家/地区'; }
+  function regionLabel(name) { const key = String(name || '').trim().toLowerCase(); return REGION_ZH[key] || name || '未知地区'; }
+  function cityLabel(name) { const key = String(name || '').trim().toLowerCase(); return CITY_ZH[key] || name || '未知城市'; }
+  function geoText(g) {
+    if (!g) return '尚未获取地区画像';
+    if (g.status === 'ok') return [countryLabel(g.countryCode, g.country), g.region ? regionLabel(g.region) : '', g.city ? cityLabel(g.city) : ''].filter(Boolean).join(' · ');
+    if (g.status === 'pending') return '第三方地区画像获取中…';
+    if (g.status === 'local') return '本地 / 内网地址（不查询第三方）';
+    if (g.status === 'disabled') return '地理画像已关闭';
+    if (g.status === 'error') return '地区画像暂时不可用，将自动重试';
+    return '暂无 IP 地区信息';
+  }
+  function geoTagHtml(g) { const status = g && g.status ? g.status : 'none'; return `<span class="sec-geo-mini ${esc(status)}">${esc(geoText(g))}</span>`; }
   function statusBadge(a) {
     if (!a.enabled) return '<span class="sec-status disabled">已停用</span>';
     if (a.online) return '<span class="sec-status online">在线</span>';
@@ -108,16 +124,61 @@
     if (!ov.alerts.length) { $('sec-alerts').innerHTML = '<div class="sec-alert-empty">目前没有失败登录、限流、跨站拦截或共享出口提示。<br>实时流量仍在持续统计。</div>'; return; }
     $('sec-alerts').innerHTML = ov.alerts.map(a => `<div class="sec-alert ${esc(a.level)}"><div class="sec-alert-head"><strong>${esc(a.title)}</strong><span class="sec-alert-level">${esc(SEV_LABEL[a.level] || a.level)}</span></div><p>${esc(a.detail)}${a.ip ? `<code>${esc(a.ip)}</code>` : ''}</p></div>`).join('');
   }
+  function renderGeo(ov) {
+    const geo = ov.geo || {}, g = ov.geography || {}; const regions = (g.byRegion || []).filter(r => r.accounts > 0);
+    const parts = [];
+    if (g.resolvedAccounts) parts.push('已定位 ' + g.resolvedAccounts + '/' + g.totalAccounts + ' 个账号');
+    const pending = Math.max(Number(g.pendingAccounts) || 0, Number(geo.queued) || 0);
+    if (pending) parts.push('画像获取中 ' + pending);
+    if (g.failedAccounts) parts.push('暂时失败 ' + g.failedAccounts);
+    if (g.localAccounts) parts.push('本地/内网 ' + g.localAccounts + '（不查询）');
+    if (!parts.length) parts.push('暂无可统计的公网出口');
+    $('sec-geo-progress').textContent = parts.join(' · ');
+    let status = '正在补全地区画像…';
+    if (!geo.enabled) status = '第三方地理画像已在服务端关闭';
+    else if (geo.lastError && !geo.lastSuccessAt) status = '第三方画像暂时不可用，后台稍后重试';
+    else if (pending) status = '正在补全地区画像…' + (geo.lastSuccessAt ? ' · 最近成功 ' + fmtTime(geo.lastSuccessAt) : '');
+    else if (g.failedAccounts) status = '部分 IP 暂时无法解析 · 稍后重试';
+    else if (regions.length) status = '第三方估算 · 最近成功 ' + fmtTime(geo.lastSuccessAt || regions.latestAt) + ' · 仅统计';
+    else if (g.localAccounts === g.totalAccounts) status = '当前全部为本地 / 内网地址，没有可发送给第三方的公网 IP';
+    $('sec-geo-status').textContent = status;
+    if (!regions.length) {
+      let msg = '还没有可用的地区画像。';
+      if (g.localAccounts > 0) msg = '当前学生账号只出现本地 / 内网 / 保留地址，不会发送给第三方，因此暂无地区排行。';
+      else if (pending > 0) msg = '已收到新的公网 IP，正在按速率限制逐一向第三方获取地区画像；页面每 5 秒刷新，结果会自动出现。';
+      else if (g.failedAccounts > 0) msg = '第三方画像暂时无法获取，服务会自动重试。请稍后刷新；这不影响安全审计的其他信息。';
+      $('sec-geo-regions').innerHTML = `<div class="sec-alert-empty">${esc(msg)}</div>`;
+      $('sec-geo-cities').innerHTML = '<span class="sec-muted">暂无已解析城市</span>';
+      return;
+    }
+    const max = Math.max(1, ...regions.map(r => r.accounts));
+    $('sec-geo-regions').innerHTML = regions.map((r, i) => {
+      const place = countryLabel(r.countryCode, r.country) + (r.region ? ' · ' + regionLabel(r.region) : '');
+      const cities = (r.cities || []).slice(0, 3).map(c => cityLabel(c.city) + ' ' + c.accounts + ' 人').join(' / ');
+      const width = Math.max(3, Math.round(r.accounts / max * 100));
+      return `<div class="sec-region-row" title="估算地区：${esc(place)}；学生账号 ${r.accounts} 个；当前在线 ${r.onlineAccounts} 个；关联请求 ${r.requests} 次">
+        <span class="sec-region-rank">${i + 1}</span>
+        <div><div class="sec-region-name"><strong>${esc(place)}</strong>${cities ? `<small>${esc(cities)}</small>` : ''}</div><div class="sec-region-bar"><span style="width:${width}%"></span></div></div>
+        <div class="sec-region-count"><strong>${r.accounts}</strong><small>学生账号</small></div>
+        <div class="sec-region-side"><span>在线 <b>${r.onlineAccounts}</b> 人</span><span>关联请求 <b>${r.requests}</b> 次</span><span>出口 IP <b>${r.ipCount}</b> 个</span></div>
+      </div>`;
+    }).join('');
+    const cities = regions.flatMap(r => (r.cities || []).map(c => ({ name: cityLabel(c.city), accounts: c.accounts, region: regionLabel(r.region) }))).sort((a, b) => b.accounts - a.accounts || a.name.localeCompare(b.name)).slice(0, 10);
+    $('sec-geo-cities').innerHTML = cities.length ? cities.map(c => `<span class="sec-city-chip" title="${esc(c.region)} · 学生账号 ${c.accounts} 个"><b>${esc(c.name)}</b><small>${c.accounts} 人</small></span>`).join('') : '<span class="sec-muted">第三方未返回城市字段</span>';
+  }
   function renderSessions(ov) {
     const list = ov.onlineSessions || []; $('sec-session-count').textContent = list.length + ' 个活跃会话';
-    $('sec-sessions-body').innerHTML = list.length ? list.map(s => `<tr>
+    $('sec-sessions-body').innerHTML = list.length ? list.map(s => {
+      const account = (ov.accounts || []).find(a => a.username === s.username);
+      return `<tr>
       <td><div class="sec-user"><strong>${esc(s.label)}</strong><code>${esc(s.username)}</code></div></td>
-      <td><span class="sec-ip">${esc(s.ip || '—')}</span></td>
+      <td><span class="sec-ip">${esc(s.ip || '—')}</span>${geoTagHtml(account && account.geo)}</td>
       <td><div class="sec-device" title="${esc(s.userAgent || '')}">${esc(deviceLabel(s.userAgent))}<small>${esc(s.userAgent ? s.userAgent.slice(0, 74) : '未提供 User-Agent')}${s.userAgent && s.userAgent.length > 74 ? '…' : ''}</small></div></td>
       <td class="sec-muted">${esc(fmtFull(s.sessionStartedAt))}</td>
       <td class="sec-muted">${esc(fmtTime(s.lastSeenAt))}</td>
       <td>${esc(VIEW_LABEL[s.lastView] || s.lastView || '—')}</td>
-    </tr>`).join('') : '<tr><td colspan="6" class="sec-empty">当前没有最近 75 秒内有心跳的在线学生会话。</td></tr>';
+    </tr>`;
+    }).join('') : '<tr><td colspan="6" class="sec-empty">当前没有最近 75 秒内有心跳的在线学生会话。</td></tr>';
   }
   function renderIps(ov) {
     const list = ov.topIPs || [];
@@ -125,7 +186,7 @@
       const accounts = (e.accounts || []).map(a => `<span class="sec-badge ${a.actor === 'admin' ? 'notice' : 'info'}">${a.actor === 'admin' ? '管理员' : a.actor === 'learner' ? '学生' : esc(a.actor)} ${esc(a.username)}</span>`).join(' ');
       const ua = e.userAgents && e.userAgents[0] ? deviceLabel(e.userAgents[0]) : '仅匿名请求';
       const bad = e.incidents > 0 || e.blockedResponses > 0;
-      return `<tr><td><span class="sec-ip${bad ? ' bad' : ''}">${esc(e.ip)}</span></td>
+      return `<tr><td><span class="sec-ip${bad ? ' bad' : ''}">${esc(e.ip)}</span>${geoTagHtml(e.geo)}</td>
         <td><div class="sec-req">${e.requests}<small>API ${e.apiRequests} · 页面 ${e.pageRequests}</small></div></td>
         <td><span class="${e.errorResponses ? 'sec-err' : 'sec-muted'}">${e.errorResponses}</span> / <span class="${e.blockedResponses ? 'sec-err' : 'sec-muted'}">${e.blockedResponses}</span>${e.incidents ? `<div class="sec-muted">安全事件 ${e.incidents} 条</div>` : ''}</td>
         <td>${accounts || '<span class="sec-muted">尚未关联成功登录</span>'}</td>
@@ -143,7 +204,7 @@
       return `<tr id="sec-acct-${esc(a.username)}"><td><div class="sec-user"><strong>${esc(a.label)}</strong><code>${esc(a.username)}</code></div></td>
         <td>${statusBadge(a)}</td>
         <td><span class="sec-ip${a.lastLoginIp && a.lastIp && a.lastLoginIp !== a.lastIp ? ' bad' : ''}">${esc(a.lastLoginIp || '—')}</span><div class="sec-muted">${esc(fmtTime(a.lastLoginAt))}</div></td>
-        <td><span class="sec-ip">${esc(a.lastIp || '—')}</span><div class="sec-muted">${esc(fmtTime(a.lastSeenAt))}</div></td>
+        <td><span class="sec-ip">${esc(a.lastIp || '—')}</span>${geoTagHtml(a.geo)}<div class="sec-muted">${esc(fmtTime(a.lastSeenAt))}</div></td>
         <td><div class="sec-ip-history">${chips || '<span class="sec-muted">暂无 IP 历史</span>'}</div></td>
         <td class="sec-muted">${esc(fmtFull(a.lastSeenAt))}</td>
         <td class="sec-mono">${a.loginCount || 0}</td>
@@ -176,7 +237,7 @@
     const ov = state.overview; if (!ov) return;
     $('sec-updated').textContent = '数据更新于 ' + fmtTime(ov.generatedAt) + '\n监控自 ' + fmtFull(ov.monitoringSince) + ' · 每 5 秒自动刷新';
     $('sec-updated').style.whiteSpace = 'pre-line';
-    renderStats(ov); renderChart(ov); renderAlerts(ov); renderSessions(ov); renderIps(ov); renderAccounts(ov); renderEvents();
+    renderStats(ov); renderChart(ov); renderAlerts(ov); renderGeo(ov); renderSessions(ov); renderIps(ov); renderAccounts(ov); renderEvents();
   }
 
   function csvCell(v) { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }

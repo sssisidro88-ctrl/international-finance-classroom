@@ -114,8 +114,7 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 
 ### API 自动化测试：87 项全部通过（本地）
 
-本地/Neon：`node _qa/test_api.mjs`（需服务已在 3000 端口启动、使用初始账号状态）。  
-本地文件模式 `node _qa/test_api.mjs`：**87/87**；包含新增改密功能：未授权/跨站被拒、学生旧会话踢下线、旧密码失效/新密码可用、教师改密需当前密码、后台会话撤销、原密码恢复等。此前同一套基础回归也曾在正式Render线上全部通过，并确认HTTPS下会话Cookie带`Secure`、SameSite=Strict、HttpOnly。
+本地文件模式 `node _qa/test_api.mjs`（需本地服务在3000端口、使用隔离的初始哈希种子；测试后恢复种子）：**87/87**。覆盖新增改密功能：未授权/跨站被拒、学生旧会话踢下线、旧密码失效/新密码可用、教师改密需当前密码、后台会话撤销、原密码恢复等。此前同一套基础回归也曾在正式Render线上全部通过，并确认HTTPS下会话Cookie带`Secure`、SameSite=Strict、HttpOnly。
 
 覆盖：
 
@@ -135,6 +134,8 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 **Neon 持久化验证**：在真实Neon上运行完整测试产生学习记录后，停止 Node 进程并重新启动，直接从 PostgreSQL 读回：学生01 `answered=12`、正确率81%、AI提问1次、最近问题“BSI 和 LSI 有什么区别？”等记录仍在；确认数据不依赖Render/Render本地磁盘。测试后数据库已重置为干净初始状态。
 
 **Render部署记录**：首次部署时 Node 默认绑定 `127.0.0.1:10000` 导致 Render 端口扫描失败（`No open ports detected on 0.0.0.0`）；已改为在Render环境自动绑定 `0.0.0.0` 并手动重新部署，正式公网 `/healthz` 返回 `{"ok":true,"service":"international-finance-classroom","storage":"postgres"}`，部署状态 `Deploy succeeded | Live`。
+
+**改密功能线上验收（2026-12-26）**：提交 `d7be7c4` 已部署到Render并 `Deploy succeeded | Live`。真实浏览器界面验收确认顶部“改后台密码”与学生行“改密”弹窗正常。正式Render/Neon上对 `admin001` 做了可逆改密：**专项23/23通过**（旧会话立即失效、旧密码401、新密码200、进度保留、后台无哈希泄漏），验收后已恢复为 `123456`；管理员原密码哈希未改变。本地完整套件还实际走通教师改自己密码→全部后台会话失效→新密码登录→改回原密码。详细记录见 `_qa/改密功能验收记录.md`。
 
 ### 真实浏览器验收（Chrome）
 

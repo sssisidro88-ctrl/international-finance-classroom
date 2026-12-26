@@ -208,7 +208,7 @@
       "detail": "{\"provider\":\"FreeIPAPI\",\"ttlDays\":30}"
     },
     {
-      "name": "本地/内网IP不发送给第三方并标记为local",
+      "name": "地区统计仅纳入20个正式学生且本地/内网IP不外发",
       "ok": true,
       "detail": "1"
     },
@@ -533,5 +533,5 @@
       "detail": "401"
     }
   ],
-  "timestamp": "2026-12-26T09:14:07.007Z"
+  "timestamp": "2026-12-26T09:21:40.924Z"
 }

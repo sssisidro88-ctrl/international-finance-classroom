@@ -516,6 +516,8 @@ function publicAccount(u, now, onlineSet) {
 
 function geographyStats(onlineMap) {
   const regions = new Map();
+  // Regional statistics describe the 20 official learner accounts; test/admin accounts are excluded.
+  const statUsers = store.users.filter(u => /^学生\d{2}$/.test(String(u.label || '')) && u.username !== 'admin001');
   const getRegion = g => {
     const key = (g.countryCode || g.country || '?') + '|' + (g.region || '');
     let region = regions.get(key);
@@ -523,7 +525,7 @@ function geographyStats(onlineMap) {
     return region;
   };
   let resolvedAccounts = 0, pendingAccounts = 0, localAccounts = 0, failedAccounts = 0, noIpAccounts = 0;
-  for (const u of store.users) {
+  for (const u of statUsers) {
     const session = onlineMap.get(u.username);
     const ip = normalizeIpAddress((session && session.ip) || u.lastIp || u.lastLoginIp || (Array.isArray(u.recentIps) && u.recentIps.length ? u.recentIps[u.recentIps.length - 1].ip : ''));
     if (!ip) { noIpAccounts++; continue; }
@@ -548,7 +550,7 @@ function geographyStats(onlineMap) {
     c.accounts += r.accounts; c.onlineAccounts += r.onlineAccounts; c.requests += r.requests; c.regionCount++;
   }
   const cached = Object.values(store.security.geoCache || {});
-  return { byRegion, byCountry: [...countries.values()].sort((a, b) => b.accounts - a.accounts || b.requests - a.requests), resolvedAccounts, pendingAccounts, localAccounts, failedAccounts, noIpAccounts, totalAccounts: store.users.length, cache: { total: cached.length, ok: cached.filter(g => g && g.status === 'ok').length, error: cached.filter(g => g && g.status === 'error').length } };
+  return { byRegion, byCountry: [...countries.values()].sort((a, b) => b.accounts - a.accounts || b.requests - a.requests), resolvedAccounts, pendingAccounts, localAccounts, failedAccounts, noIpAccounts, totalAccounts: statUsers.length, excludedTestAccounts: store.users.length - statUsers.length, cache: { total: cached.length, ok: cached.filter(g => g && g.status === 'ok').length, error: cached.filter(g => g && g.status === 'error').length } };
 }
 function securityOverview(now = nowMs()) {
   pruneSessions(now);

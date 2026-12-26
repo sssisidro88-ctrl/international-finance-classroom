@@ -79,7 +79,13 @@
     if (g.status === 'error') return '地区画像暂时不可用，将自动重试';
     return '暂无 IP 地区信息';
   }
-  function geoTagHtml(g) { const status = g && g.status ? g.status : 'none'; return `<span class="sec-geo-mini ${esc(status)}">${esc(geoText(g))}</span>`; }
+  function geoTagHtml(g) {
+    const status = g && g.status ? g.status : 'none';
+    const detail = g && g.status === 'ok'
+      ? [g.organization ? '运营商/机构：' + g.organization : '', g.asn ? 'ASN ' + g.asn : '', g.isProxy ? '第三方标记为代理/托管' : '第三方未标记为代理（不代表没有 VPN）', g.source ? '来源 ' + g.source + ' · ' + fmtFull(g.fetchedAt) : ''].filter(Boolean).join(' · ')
+      : (g && g.note) || geoText(g);
+    return `<span class="sec-geo-mini ${esc(status)}" title="${esc(detail)}">${esc(geoText(g))}</span>`;
+  }
   function statusBadge(a) {
     if (!a.enabled) return '<span class="sec-status disabled">已停用</span>';
     if (a.online) return '<span class="sec-status online">在线</span>';

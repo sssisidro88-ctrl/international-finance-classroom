@@ -116,7 +116,7 @@ r = await req('/api/admin/security/overview', { cookie: adminCookie });
 let sec = r.json;
 check('管理员可读取网络安全态势且声明最小化采集', r.res.status === 200 && sec.ok === true && String(sec.privacy).includes('不记录密码'), r.res.status);
 check('地理画像由授权第三方HTTPS提供并标明仅统计用途', sec.geo.enabled === true && sec.geo.provider === 'FreeIPAPI' && sec.geo.providerUrl === 'https://freeipapi.com' && sec.geo.ttlDays === 30 && sec.geo.minIntervalMs >= 1000, JSON.stringify({ provider: sec.geo.provider, ttlDays: sec.geo.ttlDays }));
-check('本地/内网IP不发送给第三方并标记为local', sec.geography.totalAccounts === 21 && sec.geography.localAccounts >= 1 && sec.accounts.find(a => a.username === users[0].username).geo.status === 'local' && sec.topIPs.some(ip => ip.geo && ip.geo.status === 'local'), sec.geography.localAccounts);
+check('地区统计仅纳入20个正式学生且本地/内网IP不外发', sec.geography.totalAccounts === 20 && sec.geography.excludedTestAccounts === 1 && sec.geography.localAccounts >= 1 && sec.accounts.find(a => a.username === users[0].username).geo.status === 'local' && sec.topIPs.some(ip => ip.geo && ip.geo.status === 'local'), sec.geography.localAccounts);
 check('安全响应不含密码哈希或明文', !r.text.includes('passwordHash') && !r.text.includes(users[0].password) && !r.text.includes(adminPass), '');
 check('在线会话展示账号、IP、设备与近期IP记录', sec.onlineSessions.length === 1 && sec.onlineSessions[0].username === users[0].username && !!sec.onlineSessions[0].ip && sec.onlineSessions[0].userAgent.length > 0 && sec.accounts.find(a => a.username === users[0].username).recentIps.length >= 1, sec.onlineSessions[0]?.ip || '');
 check('流量统计含30个分钟桶并累计请求', Array.isArray(sec.traffic.buckets) && sec.traffic.buckets.length === 30 && sec.summary.totalRequests > 0 && sec.summary.recentRequests > 0, sec.summary.totalRequests);

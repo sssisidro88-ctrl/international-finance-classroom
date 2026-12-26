@@ -180,7 +180,7 @@
       <div class="drawer-section"><h3>AI 搜题使用情况</h3>
         <dl class="drawer-dl"><dt>成功回答次数</dt><dd>${a.aiCount || 0} 次</dd><dt>最近使用</dt><dd>${esc(fmtFull(a.lastAiAt))}</dd></dl>
         ${a.lastAiQuery ? `<div class="drawer-query"><small>最近一次提问内容</small>${esc(a.lastAiQuery)}</div>` : '<div class="drawer-empty" style="margin-top:9px">暂无 AI 提问记录</div>'}
-        <div class="drawer-empty" style="margin-top:8px">仅记录提问时间、次数与内容；不会读取或保存学生的 OpenRouter API Key。</div>
+        <div class="drawer-empty" style="margin-top:8px">仅记录提问时间、次数与内容；不会读取或保存学生的 DeepSeek API Key。</div>
       </div>
       <div class="drawer-actions">
         <button type="button" data-action="password" data-username="${esc(a.username)}">修改登录密码</button>

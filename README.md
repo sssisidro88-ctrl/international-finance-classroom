@@ -58,7 +58,7 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 - 原有 102 题、10 模块、即时判分、解析、错题本、收藏、统计、进度保存、AI 搜题全部保留；
 - 顶部会显示学生姓名、退出按钮；登录页和页脚明确告知“学习进度、答题统计与 AI 使用次数会同步给任课老师”；
 - 浏览器每 8 秒向 `/api/heartbeat` 发一次心跳，并带上学习进度快照（只读本机 localStorage 的刷题状态计算得到）；
-- 不会上传 OpenRouter API Key；AI 搜索成功回答时只记录提问次数、时间、问题文本。
+- 不会上传 DeepSeek API Key；AI 搜索成功回答时只记录提问次数、时间、问题文本。
 
 ## 教师后台终端
 
@@ -89,7 +89,17 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 - 状态修改 POST（心跳/AI 事件/后台控制/登出）做同源 Origin 检查；后台所有数据接口都要求管理员会话；
 - 后台响应明确不包含 `passwordHash` 或明文密码；学习文案由前端用安全 DOM/转义渲染，避免把学生输入当 HTML；
 - 静态文件只从 `public/` 提供，`server.js`、`lib/`、`data/`、`private/` 不在公开目录；
-- API Key 仍只保存在学生自己的浏览器，课堂版不会读取或同步它。
+- DeepSeek API Key 仍只保存在学生自己的浏览器，课堂版不会读取或同步它。
+
+## AI 搜题：直连 DeepSeek 官方 API
+
+- 请求直接由浏览器发往 `https://api.deepseek.com/chat/completions`，**不再经过 OpenRouter**；旧版保存在浏览器里的 OpenRouter 配置与 Key 会在打开新版时清除，不会误发给 DeepSeek。
+- 在“AI 搜题 → 设置”中填入自己的 DeepSeek API Key（从 <https://platform.deepseek.com/api_keys> 获取）。Key 只存在浏览器 `sessionStorage`/`localStorage`，本站服务器、Neon 和 GitHub 都收不到 Key；兼容原有的“当前标签页有效/记住 Key/显示 Key/清除 Key/测试连接”设置。
+- 默认模型 `deepseek-flash`（当前由 DeepSeek-V4.1-Flash-1214 提供），快速、便宜；可选 `deepseek-v4-pro`（推理更强、费用更高）。
+- “联网搜索”使用 DeepSeek 官方服务端工具 `deepseek_web_search`，不是 OpenRouter 的 `web` 插件。默认 `deepseek-flash` 支持；`deepseek-v4-pro` 不支持官方联网搜索，界面会禁用联网开关。
+- 请求显式使用 `thinking: {type: "disabled"}` 的快速模式；返回的 `message.annotations` 中的 `url_citation` 会转换为页面上的“参考来源”。
+- “测试连接”请求 `GET https://api.deepseek.com/models`，只验证 Key 并列出可用模型，不产生模型 token 费用。
+- 官方参考：<https://api-docs.deepseek.com/>、<https://api-docs.deepseek.com/guides/web_tools/>、<https://api-docs.deepseek.com/quick_start/pricing/>。
 
 ## 文件结构
 
@@ -152,7 +162,7 @@ $env:PORT='3000'; $env:HOST='127.0.0.1'
 
 截图保存在 `private/预览截图/`（与凭据一样不公开）：学生登录页、登录后首页、答题反馈、后台终端桌面/手机、学生详情抽屉、上限调为2。
 
-> 说明：真实可用 AI 回答仍需在浏览器设置中填入学生/教师自己的 OpenRouter Key；这是上一阶段已完成并由本地模拟响应验证的同一套前端模块，本次未改动模型调用逻辑，只增加 `onAiSuccess` 使用事件上报。
+> 说明：真实可用 AI 回答需要在浏览器设置中填入学生/教师自己的 DeepSeek API Key。课堂版只上报 AI 成功回答次数与问题文本，不读取、不上传 Key。
 
 ## 线上部署与运维说明
 

@@ -1,4 +1,4 @@
-/* 国际金融 · 全考点刷题室（在线版）— 题库练习 + OpenRouter 联网 AI 搜索 */
+/* 国际金融 · 全考点刷题室（在线版）— 题库练习 + DeepSeek 直连 AI 搜索 */
 (function () {
   'use strict';
 
@@ -38,20 +38,17 @@
   let toastTimer = null;
 
   /* ---------- AI search config ---------- */
-  const AI_CONFIG_KEY = 'intl_finance_ai_config_v1';
-  const AI_KEY_LOCAL = 'intl_finance_ai_key_local_v1';
-  const AI_KEY_SESSION = 'intl_finance_ai_key_session_v1';
+  // v2 keys intentionally differ from the former OpenRouter config: old keys are never sent to DeepSeek.
+  const AI_CONFIG_KEY = 'intl_finance_deepseek_config_v2';
+  const AI_KEY_LOCAL = 'intl_finance_deepseek_key_local_v1';
+  const AI_KEY_SESSION = 'intl_finance_deepseek_key_session_v1';
   const AI_RECENT_KEY = 'intl_finance_ai_recent_v1';
-  const AI_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
-  const AI_DEFAULT_MODEL = 'google/gemini-3.1-flash-lite';
+  const AI_ENDPOINT = 'https://api.deepseek.com/chat/completions';
+  const AI_MODELS_ENDPOINT = 'https://api.deepseek.com/models';
+  const AI_DEFAULT_MODEL = 'deepseek-flash';
   const AI_MODEL_OPTIONS = [
-    { id: 'google/gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite · 默认，速度快、成本低' },
-    { id: 'openai/gpt-4o-mini', label: 'GPT-4o mini · 经典低价' },
-    { id: 'openai/gpt-5-mini', label: 'GPT-5 mini · 推理更稳' },
-    { id: 'openai/gpt-5.2', label: 'GPT-5.2 · 高质量，费用更高' },
-    { id: 'deepseek/deepseek-v4.1-flash-1214', label: 'DeepSeek V4.1 Flash · 中文强、速度快、性价比高' },
-    { id: 'deepseek/deepseek-v4-pro-0813', label: 'DeepSeek V4 Pro · 深度推理，费用更高' },
-    { id: 'deepseek/deepseek-chat', label: 'DeepSeek V3 · 经典稳定' }
+    { id: 'deepseek-flash', label: 'DeepSeek V4.1 Flash · 推荐，快速且支持联网搜索' },
+    { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro · 更强推理，费用更高（不支持联网搜索）' }
   ];
   const AI_SUGGESTIONS = [
     '布雷顿森林体系与金币本位制的固定汇率制有什么区别？',
@@ -59,6 +56,12 @@
     '升贴水怎么判断？',
     '欧洲货币市场有哪些特点？'
   ];
+  // Remove saved OpenRouter settings/keys from this browser. They are not DeepSeek credentials.
+  try {
+    for (const legacyKey of ['intl_finance_ai_config_v1', 'intl_finance_ai_key_local_v1', 'intl_finance_ai_key_session_v1']) {
+      localStorage.removeItem(legacyKey); sessionStorage.removeItem(legacyKey);
+    }
+  } catch (e) { /* storage unavailable */ }
   let aiConfig = loadAiConfig();
   let aiRecent = loadAiRecent();
   let aiBusy = false;
@@ -85,16 +88,15 @@
     try { window.Classroom?.onStateChange?.(); } catch (e) { /* telemetry hook is optional */ }
   }
   function defaultAiConfig() {
-    return { apiKey: '', model: AI_DEFAULT_MODEL, web: true, maxResults: 5, remember: false };
+    return { apiKey: '', model: AI_DEFAULT_MODEL, web: true, remember: false };
   }
   function loadAiConfig() {
     const cfg = defaultAiConfig();
     try {
       const saved = JSON.parse(localStorage.getItem(AI_CONFIG_KEY) || 'null');
       if (saved) {
-        if (typeof saved.model === 'string' && saved.model.trim()) cfg.model = saved.model.trim();
+        if (typeof saved.model === 'string' && AI_MODEL_OPTIONS.some(m => m.id === saved.model.trim())) cfg.model = saved.model.trim();
         cfg.web = saved.web !== false;
-        cfg.maxResults = [3, 5, 8].includes(Number(saved.maxResults)) ? Number(saved.maxResults) : 5;
         cfg.remember = !!saved.remember;
       }
     } catch (e) { /* ignore broken settings */ }
@@ -106,9 +108,7 @@
   }
   function saveAiConfig() {
     try {
-      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({
-        model: aiConfig.model, web: !!aiConfig.web, maxResults: Number(aiConfig.maxResults) || 5, remember: !!aiConfig.remember
-      }));
+      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ model: aiConfig.model, web: !!aiConfig.web, remember: !!aiConfig.remember }));
     } catch (e) { /* ignore storage limitations */ }
     try {
       if (aiConfig.remember) {
@@ -364,7 +364,7 @@
         <div class="ai-entry-copy">
           <span class="eyebrow">NEW · AI ONLINE SEARCH</span>
           <h2>刷题之外，不会的还可以直接问。</h2>
-          <p>连接 OpenRouter 联网搜索：AI 先查网络来源再回答，还会自动匹配本站题库里的相关题目。答题卡住、概念绕晕，就来搜一下。</p>
+          <p>直连 DeepSeek 官方 API：可调用 DeepSeek 联网搜索并给出引用来源，还会自动匹配本站题库里的相关题目。答题卡住、概念绕晕，就来搜一下。</p>
         </div>
         <div class="ai-entry-side">
           <span class="ai-entry-state ${aiReady ? 'on' : ''}"><span class="status-dot"></span>${aiReady ? 'AI 已配置' : '需配置 API Key'}</span>
@@ -808,19 +808,21 @@
     return html;
   }
 
-  /* ---------- AI search: OpenRouter request ---------- */
+  /* ---------- AI search: DeepSeek official API (direct from browser) ---------- */
+  function aiModelSupportsWeb(model) { return model === 'deepseek-flash'; }
   function aiErrorWithStatus(status, detail) {
     const err = new Error(detail || 'AI request failed');
     err.aiStatus = status;
     return err;
   }
   function aiFriendlyHttpError(status, msg) {
-    if (status === 401 || status === 403) return 'API Key 无效或没有权限（' + status + '）。请打开“设置”检查 Key 是否填写正确。';
-    if (status === 402) return 'OpenRouter 账户额度不足（402）。请充值或换一个有可用额度的 Key。';
-    if (status === 404) return '模型或接口不存在（404）。请到“设置”换一个模型（默认 ' + AI_DEFAULT_MODEL + '）。';
-    if (status === 429) return '请求太频繁或额度触顶（429）。稍等片刻再试，或在设置里换一个模型。';
-    if (status >= 500) return 'AI 服务暂时不可用（' + status + '），请稍后重试。';
-    return 'AI 请求失败（' + (status || '未知') + '）：' + truncate(msg || '请检查模型 ID 与网络后重试。', 180);
+    if (status === 401 || status === 403) return 'DeepSeek API Key 无效或没有权限（' + status + '）。请打开“设置”检查 DeepSeek Key 是否填写正确。';
+    if (status === 402) return 'DeepSeek 账户余额不足（402）。请到 DeepSeek 平台充值或换一个有可用余额的 Key。';
+    if (status === 400 || status === 422) return 'DeepSeek 请求参数有误（' + status + '）：' + truncate(msg || '请检查模型和联网搜索设置后重试。', 180);
+    if (status === 404) return 'DeepSeek 接口或模型不存在（404）。请到“设置”重新选择官方模型（默认 ' + AI_DEFAULT_MODEL + '）。';
+    if (status === 429) return 'DeepSeek 请求太频繁或达到并发限制（429）。稍等片刻再试。';
+    if (status >= 500) return 'DeepSeek 服务暂时不可用（' + status + '），请稍后重试。';
+    return 'DeepSeek API 请求失败（' + (status || '未知') + '）：' + truncate(msg || '请检查网络后重试。', 180);
   }
   function aiExtractCitations(message) {
     const out = [];
@@ -839,12 +841,14 @@
     return out;
   }
   function aiHost(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
-  function aiSearchSystemPrompt(matches) {
+  function aiSearchSystemPrompt(matches, webOn) {
     return [
       '你是“国际金融·全考点刷题室”的 AI 学习助手，服务对象是准备期末考试的国际金融初学者。',
       '请用简体中文回答。优先按“结论 → 定义、机制或步骤 → 对比/易错点 → 考试作答要点”的结构，讲清楚但不要空泛。',
       '涉及计算时写出公式与关键步骤，尽量使用普通文本或简单 Markdown，避免复杂的 LaTeX 源码。',
-      '如果启用了联网搜索：优先采用权威、可靠的来源，并在相关陈述后用 Markdown 链接 [来源名称](URL) 标注；只能引用检索结果里真实出现的 URL，绝对不要编造来源或链接。',
+      webOn
+        ? '本次已启用 DeepSeek 官方联网搜索工具：请优先采用工具返回的权威、可靠来源；只能引用检索结果里真实出现的 URL，绝对不要编造来源或链接。'
+        : '本次未启用联网搜索：请基于已有知识回答；如果问题依赖最新的政策、数据或新闻，请明确提醒可能需要开启联网搜索并核对最新资料。',
       '网络资料若与老师课件、主流教材口径不同，要明确提醒以老师和课程教材为准。',
       '以下是从本站 102 题题库中检索到的相关题目，只用于对齐课程口径；不相关就忽略，不要生硬复述：',
       aiContext(matches) || '（本题库无高相关匹配，可直接回答。）'
@@ -856,9 +860,11 @@
     if (aiBusy) { toast('上一个问题还在搜索中，请稍等'); return; }
     aiLastQuery = q;
     const matches = aiLocalMatches(q);
+    const supportsWeb = aiModelSupportsWeb(aiConfig.model);
+    const webOn = !!aiConfig.web && supportsWeb;
     if (!aiConfig.apiKey) {
-      aiResult = { query: q, answer: '', citations: [], matches, web: aiConfig.web, model: aiConfig.model, failed: true };
-      aiError = '还没配置 OpenRouter API Key。请点“设置”填入 Key；下方已先为你找出题库里相关的题目。';
+      aiResult = { query: q, answer: '', citations: [], matches, web: webOn, model: aiConfig.model, failed: true };
+      aiError = '还没配置 DeepSeek API Key。请点“设置”填入 Key；下方已先为你找出题库里相关的题目。';
       pendingAiQuery = q;
       if (currentView === 'ai') renderAI();
       openAiSettings();
@@ -866,22 +872,22 @@
     }
     pendingAiQuery = '';
     aiBusy = true; aiError = '';
-    aiResult = { query: q, answer: '', citations: [], matches, web: !!aiConfig.web, model: aiConfig.model, loading: true, failed: false };
+    aiResult = { query: q, answer: '', citations: [], matches, web: webOn, model: aiConfig.model, loading: true, failed: false };
     if (currentView === 'ai') renderAI();
     const ac = new AbortController();
     aiAbort = ac;
-    const webOn = !!aiConfig.web;
     const payload = {
       model: aiConfig.model,
+      thinking: { type: 'disabled' },
+      stream: false,
       messages: [
-        { role: 'system', content: aiSearchSystemPrompt(matches) },
+        { role: 'system', content: aiSearchSystemPrompt(matches, webOn) },
         { role: 'user', content: q }
       ]
     };
-    if (webOn) payload.plugins = [{ id: 'web', max_results: [3, 5, 8].includes(Number(aiConfig.maxResults)) ? Number(aiConfig.maxResults) : 5 }];
+    if (webOn) payload.tools = [{ type: 'deepseek_web_search' }];
     try {
-      const headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + aiConfig.apiKey, 'X-Title': 'International Finance Quiz - AI Search' };
-      if (/^https?:\/\//i.test(location.origin)) headers['HTTP-Referer'] = location.origin + '/';
+      const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer ' + aiConfig.apiKey };
       const resp = await fetch(AI_ENDPOINT, { method: 'POST', headers, body: JSON.stringify(payload), signal: ac.signal });
       const raw = await resp.text();
       let data = null;
@@ -891,9 +897,14 @@
         throw aiErrorWithStatus(resp.status, aiFriendlyHttpError(resp.status, typeof detail === 'string' ? detail : JSON.stringify(detail)));
       }
       if (!data) throw new Error('AI 返回的不是有效 JSON，请稍后重试或换一个模型。');
+      if (data.error) {
+        const errDetail = data.error.message || data.error;
+        throw new Error('DeepSeek API 返回错误：' + truncate(typeof errDetail === 'string' ? errDetail : JSON.stringify(errDetail), 180));
+      }
       const message = data.choices && data.choices[0] && data.choices[0].message;
       let answer = message && typeof message.content === 'string' ? message.content : '';
       answer = answer.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+      if (!answer && data.choices && data.choices[0] && data.choices[0].finish_reason === 'content_filter') throw new Error('DeepSeek 内容审核未通过，换一种更具体的提问方式再试。');
       if (!answer) throw new Error('AI 没有返回正文。可能是模型暂时不可用或输出被截断，请重试或换一个模型。');
       aiResult = {
         query: q, answer, citations: aiExtractCitations(message), matches,
@@ -908,7 +919,7 @@
       } else if (err && err.aiStatus) {
         aiError = err.message;
       } else if (err instanceof TypeError) {
-        aiError = '请求没有发出去：可能是网络不可用、浏览器跨域限制或代理拦截。请确认通过 https://（或 localhost）打开本页，然后重试。';
+        aiError = '请求没有发出去：可能是网络不可用或浏览器插件拦截了 api.deepseek.com。请检查网络后重试。';
       } else {
         aiError = (err && err.message) ? err.message : '搜索失败，请稍后重试。';
       }
@@ -944,6 +955,8 @@
   }
   function renderAI() {
     const hasKey = !!aiConfig.apiKey;
+    const supportsWeb = aiModelSupportsWeb(aiConfig.model);
+    const webOn = !!aiConfig.web && supportsWeb;
     const r = aiResult;
     const busy = aiBusy;
     const matches = r && r.matches ? r.matches : [];
@@ -953,15 +966,15 @@
     if (busy) {
       resultHtml = `<section class="ai-answer-card ai-loading" aria-live="polite">
         <div class="ai-loading-kicker"><span class="ai-loading-star">✦</span> AI 正在思考…</div>
-        <h2>${r && r.web ? '正在联网搜索并整理答案…' : '正在请 AI 整理答案…'}</h2>
-        <p>${r && r.web ? '它会先检索网页资料，再结合金融学概念给出带来源的解释。通常需要几秒到十几秒。' : '未开启联网搜索，将直接由模型根据已有知识作答。'}</p>
+        <h2>${r && r.web ? '正在联网搜索并整理答案…' : '正在请 DeepSeek 整理答案…'}</h2>
+        <p>${r && r.web ? 'DeepSeek 官方联网搜索会先检索网页资料，再结合金融学概念给出带来源的解释。通常需要几秒到十几秒。' : '将直接由 DeepSeek 根据已有知识作答。若问题依赖最新信息，可在设置中选择 deepseek-flash 并开启联网搜索。'}</p>
         <div class="ai-skeleton" style="width:94%"></div><div class="ai-skeleton" style="width:86%"></div><div class="ai-skeleton" style="width:72%"></div>
       </section>`;
     } else if (aiError) {
       resultHtml = `<section class="ai-error-card" aria-live="polite">
         <div class="ai-error-icon">!</div>
         <div class="ai-error-body"><h2>这次没有搜到答案</h2><p>${escapeHtml(aiError)}</p>
-          <div class="ai-error-actions">${!hasKey ? `<button class="btn primary btn-sm" type="button" data-action="ai-settings">去配置 API Key</button>` : ''}<button class="btn btn-ghost btn-sm" type="button" data-action="ai-settings">检查设置</button><button class="btn btn-ghost btn-sm" type="button" data-action="ai-retry">重试</button></div>
+          <div class="ai-error-actions">${!hasKey ? `<button class="btn primary btn-sm" type="button" data-action="ai-settings">去配置 DeepSeek Key</button>` : ''}<button class="btn btn-ghost btn-sm" type="button" data-action="ai-settings">检查设置</button><button class="btn btn-ghost btn-sm" type="button" data-action="ai-retry">重试</button></div>
         </div>
       </section>`;
     } else if (r && r.answer) {
@@ -981,8 +994,8 @@
       </section>`;
     } else {
       resultHtml = `<section class="ai-guide">
-        <div class="ai-guide-item"><span class="ai-guide-num">01</span><h3>配好 Key</h3><p>点右上角“设置”，填入你的 OpenRouter API Key。不勾选记住时，密钥只在当前标签页有效。</p></div>
-        <div class="ai-guide-item"><span class="ai-guide-num">02</span><h3>直接提问</h3><p>概念、对比、计算步骤都可以问。“联网搜索”打开时，AI 会检索网页并给出来源；会消耗你的 OpenRouter 额度。</p></div>
+        <div class="ai-guide-item"><span class="ai-guide-num">01</span><h3>配好 DeepSeek Key</h3><p>点右上角“设置”，填入你的 DeepSeek API Key。不勾选记住时，密钥只在当前标签页有效。</p></div>
+        <div class="ai-guide-item"><span class="ai-guide-num">02</span><h3>直接提问</h3><p>概念、对比、计算步骤都可以问。使用 deepseek-flash 时，“联网搜索”会调用 DeepSeek 官方搜索并给出来源；模型调用由你的 DeepSeek 账户计费。</p></div>
         <div class="ai-guide-item"><span class="ai-guide-num">03</span><h3>回题库验证</h3><p>提问后会先匹配题库里的相关题。点开练一练，做对了才算真的掌握。</p></div>
       </section>`;
     }
@@ -990,13 +1003,13 @@
       <section class="ai-page">
         <header class="ai-hero">
           <div class="ai-hero-copy">
-            <div class="ai-kicker"><span aria-hidden="true">✦</span> AI SEARCH · POWERED BY OPENROUTER</div>
+            <div class="ai-kicker"><span aria-hidden="true">✦</span> AI SEARCH · POWERED BY DEEPSEEK</div>
             <h1>卡住了？<br><em>直接问。</em></h1>
-            <p>先用本站 102 题匹配相关题，再让 AI <strong>联网查资料</strong>、给出来源和解释。定义绕晕、机制打架、计算不会下笔，都可以随时问。</p>
+            <p>先用本站 102 题匹配相关题，再让 DeepSeek <strong>联网查资料</strong>、给出来源和解释。定义绕晕、机制打架、计算不会下笔，都可以随时问。</p>
           </div>
           <aside class="ai-status ${hasKey ? 'ready' : 'empty'}">
             <span class="ai-orb" aria-hidden="true">✦</span>
-            <div class="ai-status-text"><strong>${hasKey ? 'AI 已配置' : '尚未配置 API Key'}</strong><span id="ai-status-detail">${hasKey ? escapeHtml(aiConfig.model) + ' · ' + (aiConfig.web ? '联网搜索已开启' : '仅模型知识') : '填入 Key 后即可联网提问'}</span></div>
+            <div class="ai-status-text"><strong>${hasKey ? 'DeepSeek 已配置' : '尚未配置 DeepSeek Key'}</strong><span id="ai-status-detail">${hasKey ? escapeHtml(aiConfig.model) + ' · ' + (webOn ? '官方联网搜索已开启' : '仅模型知识') : '填入 DeepSeek API Key 后即可提问'}</span></div>
             <button class="btn btn-sm ${hasKey ? 'btn-ghost-light' : 'btn-gold'}" type="button" data-action="ai-settings">${hasKey ? '设置' : '配置 Key'}</button>
           </aside>
         </header>
@@ -1006,14 +1019,14 @@
             <label class="ai-sr-only" for="ai-query">输入你的国际金融问题</label>
             <textarea id="ai-query" rows="2" maxlength="2000" placeholder="输入问题，例如：升贴水怎么判断？BSI 和 LSI 有什么区别？">${escapeHtml(aiLastQuery)}</textarea>
             <div class="ai-form-controls">
-              <label class="ai-web-toggle"><input type="checkbox" id="ai-web-toggle" ${aiConfig.web ? 'checked' : ''}><span class="toggle-ui" aria-hidden="true"></span><span>联网搜索</span></label>
+              <label class="ai-web-toggle" title="${supportsWeb ? '使用 DeepSeek 官方联网搜索，由模型自行判断是否需要搜索' : 'DeepSeek V4 Pro 不支持 DeepSeek 官方联网搜索，请改用 deepseek-flash'}"><input type="checkbox" id="ai-web-toggle" ${webOn ? 'checked' : ''} ${supportsWeb ? '' : 'disabled'}><span class="toggle-ui" aria-hidden="true"></span><span>联网搜索${supportsWeb ? '' : '（仅 Flash）'} </span></label>
               <span class="ai-hint">Ctrl / ⌘ + Enter 发送</span>
               ${busy ? `<button class="btn primary ai-submit" type="button" disabled><span class="spinner"></span>搜索中…</button><button class="btn btn-ghost ai-stop" type="button" data-action="ai-stop">停止</button>` : `<button class="btn primary ai-submit" type="submit">AI 搜索 <span class="btn-arrow">→</span></button>`}
             </div>
           </form>
           <div class="ai-chips"><span class="ai-chip-label">可以这样问</span>${suggestHtml}</div>
           ${recentHtml}
-          <p class="ai-caveat">AI 回答可能出错或过时；考试请以老师课件、教材和已校对内容为准。联网搜索与模型调用由你的 OpenRouter 账户计费。</p>
+          <p class="ai-caveat">AI 回答可能出错或过时；考试请以老师课件、教材和已校对内容为准。模型调用由你的 DeepSeek 账户计费；使用 deepseek-flash 时可开启官方联网搜索。</p>
         </div>
         ${aiMatchesHtml(matches)}
         ${resultHtml}
@@ -1039,20 +1052,15 @@
         </div>
         <form id="ai-settings-form" autocomplete="off">
           <div class="ai-field">
-            <label for="ai-key-input">OpenRouter API Key</label>
-            <div class="ai-key-row"><input class="ai-input" id="ai-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="${hasKey ? '已保存（留空则不修改）' : 'sk-or-v1-…'}"><button class="btn btn-sm btn-ghost" type="button" data-action="ai-toggle-key">显示</button></div>
-            <p class="ai-field-help">还没有 Key？<a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">去 OpenRouter 创建 ↗</a>。Key 只保存在当前浏览器，不会上传到本站或写进 GitHub；网页会从浏览器直接请求 OpenRouter。</p>
+            <label for="ai-key-input">DeepSeek API Key</label>
+            <div class="ai-key-row"><input class="ai-input" id="ai-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="${hasKey ? '已保存（留空则不修改）' : 'sk-…'}"><button class="btn btn-sm btn-ghost" type="button" data-action="ai-toggle-key">显示</button></div>
+            <p class="ai-field-help">还没有 Key？<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener noreferrer">去 DeepSeek 开放平台创建 ↗</a>。Key 只保存在当前浏览器，不会上传到本站或写进 GitHub；浏览器会直接请求 <code>api.deepseek.com</code>，不经过 OpenRouter。</p>
           </div>
           <label class="ai-check"><input type="checkbox" id="ai-remember-input" ${aiConfig.remember ? 'checked' : ''}><span><strong>在此浏览器记住 Key</strong><br>不勾选：只保存到当前标签页，关闭后需重新输入。公共电脑建议不勾选。</span></label>
           <div class="ai-field ai-field-top">
-            <label for="ai-model-input">模型 ID</label>
-            <input class="ai-input" id="ai-model-input" type="text" spellcheck="false" value="${escapeAttr(aiConfig.model)}" list="ai-model-list" placeholder="${AI_DEFAULT_MODEL}">
-            <datalist id="ai-model-list">${AI_MODEL_OPTIONS.map(m => `<option value="${escapeAttr(m.id)}">${escapeHtml(m.label)}</option>`).join('')}</datalist>
-            <p class="ai-field-help">可选 Gemini、OpenAI、DeepSeek 等模型，也可以输入 OpenRouter 上任意对话模型 ID。默认模型便宜够用；若提示模型不可用，改回默认即可。</p>
-          </div>
-          <div class="ai-field">
-            <label for="ai-results-input">每轮最多带入几条搜索结果</label>
-            <select class="ai-input" id="ai-results-input">${[3, 5, 8].map(n => `<option value="${n}" ${Number(aiConfig.maxResults) === n ? 'selected' : ''}>${n} 条</option>`).join('')}</select>
+            <label for="ai-model-input">DeepSeek 官方模型</label>
+            <select class="ai-input" id="ai-model-input">${AI_MODEL_OPTIONS.map(m => `<option value="${escapeAttr(m.id)}" ${aiConfig.model === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}</select>
+            <p class="ai-field-help">直接使用 DeepSeek 官方模型 ID。默认 <code>deepseek-flash</code> 快速、便宜并支持官方联网搜索；<code>deepseek-v4-pro</code> 推理更强但费用更高，且不支持官方联网搜索。联网搜索由 DeepSeek 自行判断是否需要触发。</p>
           </div>
           <div class="ai-test-status" id="ai-test-status" aria-live="polite"></div>
           <div class="ai-modal-actions">
@@ -1063,7 +1071,7 @@
             <button class="btn primary" type="submit">保存设置</button>
           </div>
         </form>
-        <p class="ai-modal-foot">提示：API Key 相当于你 OpenRouter 账户的付款凭证，不要发到聊天、截图或 GitHub 仓库。若怀疑泄露，请立即到 OpenRouter 后台撤销。</p>
+        <p class="ai-modal-foot">提示：API Key 相当于你 DeepSeek 账户的付款凭证，不要发到聊天、截图或 GitHub 仓库。若怀疑泄露，请立即到 DeepSeek 开放平台撤销。旧的 OpenRouter Key 已从本页设置中停用并清理，不会被发送给 DeepSeek。</p>
       </div>
     </div>`;
     document.body.classList.add('modal-open');
@@ -1079,22 +1087,23 @@
   function saveAiSettingsFromForm() {
     const keyInput = document.getElementById('ai-key-input');
     const modelInput = document.getElementById('ai-model-input');
-    const resultsInput = document.getElementById('ai-results-input');
     const rememberInput = document.getElementById('ai-remember-input');
     const typedKey = keyInput ? keyInput.value.trim() : '';
     if (typedKey) aiConfig.apiKey = typedKey;
-    if (!aiConfig.apiKey) { toast('请先填入 OpenRouter API Key'); if (keyInput) keyInput.focus(); return; }
-    aiConfig.model = (modelInput && modelInput.value.trim()) || AI_DEFAULT_MODEL;
-    aiConfig.maxResults = [3, 5, 8].includes(Number(resultsInput && resultsInput.value)) ? Number(resultsInput.value) : 5;
+    if (!aiConfig.apiKey) { toast('请先填入 DeepSeek API Key'); if (keyInput) keyInput.focus(); return; }
+    const chosenModel = (modelInput && modelInput.value.trim()) || AI_DEFAULT_MODEL;
+    aiConfig.model = AI_MODEL_OPTIONS.some(m => m.id === chosenModel) ? chosenModel : AI_DEFAULT_MODEL;
     aiConfig.remember = !!(rememberInput && rememberInput.checked);
     const webEl = document.getElementById('ai-web-toggle');
     if (webEl) aiConfig.web = webEl.checked;
+    let webTurnedOff = false;
+    if (!aiModelSupportsWeb(aiConfig.model) && aiConfig.web) { aiConfig.web = false; webTurnedOff = true; }
     saveAiConfig();
     const pending = pendingAiQuery;
     pendingAiQuery = '';
     closeAiSettings();
     if (currentView === 'ai') renderAI();
-    toast('AI 设置已保存');
+    toast(webTurnedOff ? 'DeepSeek 设置已保存；V4 Pro 不支持官方联网搜索，已关闭联网' : 'DeepSeek 设置已保存');
     if (pending) { aiLastQuery = pending; runAiSearch(pending); }
   }
   function toggleAiKeyVisibility() {
@@ -1108,12 +1117,12 @@
   async function testAiKey() {
     const keyInput = document.getElementById('ai-key-input');
     const key = (keyInput && keyInput.value.trim()) || aiConfig.apiKey;
-    if (!key) { aiSetModalStatus('请先填入 API Key，再测试连接。', 'bad'); return; }
+    if (!key) { aiSetModalStatus('请先填入 DeepSeek API Key，再测试连接。', 'bad'); return; }
     const btn = document.querySelector('[data-action="ai-test-key"]');
     if (btn) btn.disabled = true;
-    aiSetModalStatus('正在连接 OpenRouter…', '');
+    aiSetModalStatus('正在连接 DeepSeek 官方 API…', '');
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/key', { headers: { 'Authorization': 'Bearer ' + key } });
+      const res = await fetch(AI_MODELS_ENDPOINT, { headers: { 'Authorization': 'Bearer ' + key, 'Accept': 'application/json' }, cache: 'no-store' });
       const text = await res.text();
       let data = null; try { data = JSON.parse(text); } catch (e) { /* ignore */ }
       if (!res.ok) {
@@ -1121,13 +1130,12 @@
         aiSetModalStatus(aiFriendlyHttpError(res.status, typeof d === 'string' ? d : ''), 'bad');
         return;
       }
-      const info = (data && data.data) || data || {};
-      let s = '连接成功，Key 可用';
-      if (Number.isFinite(Number(info.limit_remaining)) && info.limit_remaining !== null) s += ' · 剩余额度 $' + Number(info.limit_remaining).toFixed(4);
-      if (Number.isFinite(Number(info.usage)) && info.usage !== null) s += ' · 已用 $' + Number(info.usage).toFixed(4);
+      const models = data && Array.isArray(data.data) ? data.data.map(m => m && m.id).filter(id => typeof id === 'string').slice(0, 6) : [];
+      let s = '连接成功，DeepSeek API Key 可用';
+      if (models.length) s += ' · 可用模型：' + models.join('、');
       aiSetModalStatus(s, 'ok');
     } catch (e) {
-      aiSetModalStatus(e instanceof TypeError ? '连接失败：网络不可用或跨域请求被拦截。' : '连接失败：' + (e && e.message ? e.message : '未知错误'), 'bad');
+      aiSetModalStatus(e instanceof TypeError ? '连接失败：网络不可用或浏览器拦截了 api.deepseek.com。' : '连接失败：' + (e && e.message ? e.message : '未知错误'), 'bad');
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -1262,7 +1270,9 @@
   });
   document.addEventListener('change', (ev) => {
     if (ev.target && ev.target.id === 'ai-web-toggle') {
-      aiConfig.web = ev.target.checked;
+      if (ev.target.checked && !aiModelSupportsWeb(aiConfig.model)) {
+        ev.target.checked = false; aiConfig.web = false; toast('联网搜索仅支持 deepseek-flash，请先在设置中切换模型');
+      } else aiConfig.web = ev.target.checked;
       saveAiConfig();
       if (currentView === 'ai' && !aiBusy) renderAI();
     }

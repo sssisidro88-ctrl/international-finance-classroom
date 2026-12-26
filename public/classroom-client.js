@@ -1,5 +1,5 @@
 /* 课堂版客户端桥接：登录后显示用户栏、同步学习进度、记录 AI 使用次数。
- * 不读取、不上传用户的 OpenRouter API Key。 */
+ * 不读取、不上传用户的 DeepSeek API Key。 */
 (function () {
   'use strict';
   const QUESTIONS = window.QUESTIONS || [];

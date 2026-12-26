@@ -3,7 +3,7 @@
  * Plaintext is written ONLY to private/ (gitignored); the server only keeps salted hashes. */
 const fs = require('node:fs');
 const path = require('node:path');
-const { hashPassword, generatePassword, generateUsername, generateAdminPassword } = require('./lib/auth');
+const { hashPassword, generatePassword, generateAdminPassword } = require('./lib/auth');
 
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
@@ -19,13 +19,11 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(PRIVATE_DIR, { recursive: true });
 
 const now = new Date().toISOString();
-const existingNames = new Set();
 const users = [];
 const rows = [];
 for (let i = 1; i <= 20; i++) {
   const label = '学生' + String(i).padStart(2, '0');
-  const username = generateUsername(existingNames);
-  existingNames.add(username);
+  const username = 'Fin' + String(i).padStart(3, '0');
   const password = generatePassword(12);
   users.push({
     id: i,
@@ -78,7 +76,7 @@ const adminText = [
   '',
   '重要提示：',
   '1. 此文件包含管理员密码，仅保存在本机 private/ 目录，绝不要上传或发给学生。',
-  '2. 学生账号密码见同目录的「账号密码.csv」。',
+  '2. 学生账号为 Fin001–Fin020，密码见同目录的「账号密码.csv」。',
   '3. 管理员可在后台修改“同时在线上限”、停用/启用账号、强制下线。',
   '4. 忘记密码可重新运行 node setup.js --force，但这会重置全部学生密码和进度。',
   '生成时间：' + now,

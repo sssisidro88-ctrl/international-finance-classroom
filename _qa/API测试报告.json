@@ -1,11 +1,16 @@
 {
-  "passed": 87,
+  "passed": 89,
   "failed": 0,
   "checks": [
     {
       "name": "凭据表含20个学生账号",
       "ok": true,
       "detail": "20"
+    },
+    {
+      "name": "20个学生账号统一为Fin001–Fin020",
+      "ok": true,
+      "detail": "Fin001, Fin002, Fin003, Fin004, Fin005, Fin006, Fin007, Fin008, Fin009, Fin010, Fin011, Fin012, Fin013, Fin014, Fin015, Fin016, Fin017, Fin018, Fin019, Fin020"
     },
     {
       "name": "未登录访问首页被重定向登录",
@@ -46,6 +51,11 @@
       "name": "未登录无法读取服务端源码",
       "ok": true,
       "detail": "302"
+    },
+    {
+      "name": "旧随机用户名fin_87gjce已失效",
+      "ok": true,
+      "detail": "401"
     },
     {
       "name": "错误密码被拒绝",
@@ -438,5 +448,5 @@
       "detail": "401"
     }
   ],
-  "timestamp": "2026-12-26T07:38:15.581Z"
+  "timestamp": "2026-12-26T08:02:44.882Z"
 }

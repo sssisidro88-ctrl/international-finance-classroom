@@ -25,6 +25,7 @@ function parseCsv(text) {
 const creds = parseCsv(fs.readFileSync(path.join(ROOT, 'private', '账号密码.csv'), 'utf8').replace(/^\uFEFF/, ''));
 const users = creds.slice(1).map(r => ({ label: r[1], username: r[2], password: r[3] }));
 check('凭据表含20个学生账号', users.length === 20, users.length);
+check('20个学生账号统一为Fin001–Fin020', users.every((u, i) => u.username === 'Fin' + String(i + 1).padStart(3, '0')), users.map(u => u.username).join(', '));
 const adminText = fs.readFileSync(path.join(ROOT, 'private', '管理员账号.txt'), 'utf8');
 const adminUser = adminText.match(/管理员账号：([^\r\n]+)/)[1].trim();
 const adminPass = adminText.match(/管理员密码：([^\r\n]+)/)[1].trim();
@@ -62,6 +63,8 @@ r = await req('/api/me'); check('未登录 /api/me 返回401', r.res.status === 
 r = await req('/server.js'); check('未登录无法读取服务端源码', r.res.status === 302, r.res.status);
 
 // ---------- student login ----------
+r = await req('/api/login', { method: 'POST', body: { username: 'fin_87gjce', password: users[0].password } });
+check('旧随机用户名fin_87gjce已失效', r.res.status === 401, r.res.status);
 r = await req('/api/login', { method: 'POST', body: { username: users[0].username, password: 'definitely-wrong-password' } });
 check('错误密码被拒绝', r.res.status === 401 && /不正确/.test(r.json?.error || ''), r.res.status);
 r = await req('/api/login', { method: 'POST', body: { username: users[0].username, password: users[0].password } });

@@ -107,6 +107,26 @@ process.once('SIGTERM', () => { void shutdown('SIGTERM'); });
 function validateStore() {
   if (!store || !Array.isArray(store.users) || !store.settings) { console.error('Classroom store has an unexpected structure.'); process.exit(1); }
 }
+// The original roster used random fin_xxxxxx usernames. Normalise the 20 labelled learners
+// to the teacher-requested Fin001..Fin020 format without touching passwords or progress.
+function normalizeLearnerUsernames() {
+  let renamed = 0;
+  for (let i = 1; i <= 20; i++) {
+    const label = '学生' + String(i).padStart(2, '0');
+    const user = store.users.find(u => u.label === label);
+    if (!user) continue;
+    const target = 'Fin' + String(i).padStart(3, '0');
+    if (user.username === target) continue;
+    if (store.users.some(other => other !== user && other.username === target)) {
+      console.warn(`Username migration skipped for ${label}: ${target} is already used.`);
+      continue;
+    }
+    user.username = target;
+    user.usernameUpdatedAt = iso(nowMs());
+    renamed++;
+  }
+  return renamed;
+}
 async function initStorage() {
   if (USE_DB) {
     const { Pool } = require('pg');
@@ -126,12 +146,16 @@ async function initStorage() {
     } else {
       throw new Error('Neon database has no classroom_state row and no local seed store was found.');
     }
-    validateStore();
   } else {
     if (!fs.existsSync(STORE_PATH)) { console.error('Missing data/store.json. Run "node setup.js" first.'); process.exit(1); }
     try { store = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8')); }
     catch (e) { console.error('Could not read data/store.json: ' + e.message); process.exit(1); }
-    validateStore();
+  }
+  validateStore();
+  const renamed = normalizeLearnerUsernames();
+  if (renamed) {
+    await saveNow();
+    logEvent('USERNAME_NORMALIZE', `learner_accounts=${renamed} format=FinNNN`);
   }
 }
 
